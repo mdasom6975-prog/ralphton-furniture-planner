@@ -120,6 +120,8 @@ export function checkLayout(plan: Plan, items: LayoutItem[], lookup: CatalogLook
   for (const item of items) {
     const cat = lookup(item.catalogId)
     if (!cat) continue
+    // 벽에 거는 소품·가구 위 소품은 바닥을 차지하지 않으므로 모든 규칙·경고에서 뺀다(사용자 피드백 16:37)
+    if (cat.decor === 'wall' || cat.decor === 'table') continue
     placed.push({ item, cat, rect: footprintRect(item, cat), low: cat.height <= LOW_HEIGHT })
   }
   const violations: Violation[] = []

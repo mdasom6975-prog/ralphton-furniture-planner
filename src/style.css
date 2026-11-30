@@ -98,3 +98,16 @@ svg.editing [data-kind="door-swing"] { stroke-width: 6; }
 .tt-warn { color: #ffd54f; }
 .tt-ok { color: #a5d6a7; }
 #save-status { padding: 0 4px 8px; }
+
+/* 방 마감 카드·분위기 연출(사용자 피드백 16:37) */
+.room-card .kv { margin-top: 6px; font-weight: 600; color: #555; }
+.swatches { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin: 4px 0 6px; }
+.swatch-btn { display: flex; align-items: center; gap: 6px; padding: 4px 6px; text-align: left; font-size: 12px; background: #fff; }
+.swatch-btn.on { border-color: #2f6fed; box-shadow: 0 0 0 2px rgba(47,111,237,.25); background: #f3f7ff; }
+.chip { width: 18px; height: 18px; border-radius: 50%; border: 1px solid rgba(0,0,0,.15); flex: none; }
+.mood { display: flex; align-items: center; gap: 8px; padding: 6px; border: 1px solid #eee; border-radius: 8px; margin: 6px 0; }
+.mood.on { border-color: #2f6fed; background: #f3f7ff; }
+.mood-swatch { display: flex; flex-direction: column; gap: 2px; }
+.mood-swatch span { width: 22px; height: 9px; border-radius: 2px; border: 1px solid rgba(0,0,0,.08); }
+.mood-text { flex: 1; }
+.mood-text .muted { margin: 0; }

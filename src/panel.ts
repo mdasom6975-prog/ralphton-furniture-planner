@@ -3,9 +3,11 @@
 import { app, CATALOG, EXAMPLE_PLAN, lookup, onChange, rerender, toggleWalk, updateDesign, updateUi, type ErrorView } from './store.ts'
 import { esc } from './view2d-model.ts'
 import { PRESETS } from '../shared/presets.ts'
+import { setAllRoomsFinish, setRoomFinish, startMoodVariant } from '../shared/state.ts'
 import { addCustom, addItem, addVariant, clearItems, deleteItem, deleteVariant, editPlan, loadLayout, rotateItem, selectItem, setPlan, switchVariant, totalPrice } from '../shared/state.ts'
 import { RULE_NAMES, violationTextsByItem, warningTextsByItem } from '../shared/rules.ts'
 import { validateProduct, type ProductInfo } from '../shared/validate.ts'
+import { FLOORS, MOODS, WALLS, finishOf, moodById, moodRequest, type FloorId, type MoodId, type WallId } from '../shared/finishes.ts'
 import { flipHinge, setOpeningPosition, setWallLength, wallAxisLabel, type EditResult } from '../shared/plan-edit.ts'
 import { wallLength } from '../shared/geometry.ts'
 import { exclusiveArea, fitPlanToExclusive, formatExclusive, type ExclusiveArea } from '../shared/area.ts'
@@ -18,7 +20,7 @@ const SAMPLES: Record<string, Layout> = { 'sample-01': sample01 as Layout, 'samp
 const CATEGORY_LABELS: Record<FurnitureCategory, string> = {
   sofa: '소파', bed: '침대', crib: '아기 침대', wardrobe: '옷장', dresser: '서랍장', desk: '책상', chair: '의자',
   shelf: '책장·선반', table: '식탁·테이블', 'tv-stand': 'TV 거실장', fridge: '냉장고', washer: '세탁기', rug: '러그',
-  plant: '화분', lamp: '조명', 'changing-table': '기저귀 갈이대', generic: '기타',
+  plant: '화분', lamp: '조명', 'changing-table': '기저귀 갈이대', generic: '기타', decor: '소품',
 }
 const won = (n: number) => `${n.toLocaleString('ko-KR')}원`
 
@@ -32,6 +34,7 @@ let lastProductReq: { image: string; mediaType: string } | null = null
 export function initPanel(root: HTMLElement) {
   root.innerHTML = `
 <div id="sel-card"></div>
+<div id="room-card"></div>
 <section class="box"><h2>① Claude 계정</h2><div id="auth"></div></section>
 <section class="box" id="plan-box"><h2>② 평면도</h2>
   <label class="field">평면도 캡처 <span class="muted">(이 칸이나 가운데 2D 칸에 이미지를 끌어다 놓아도 됩니다)</span><input type="file" id="plan-file" accept="image/*" /></label>
@@ -49,6 +52,11 @@ export function initPanel(root: HTMLElement) {
 <section class="box"><h2>⑤ 놓인 가구</h2><div id="placed"></div></section>
 <section class="box"><h2>⑥ 예시 불러오기</h2>
   <div class="row"><select id="sample-pick">${Object.keys(SAMPLES).map((k) => `<option value="${k}">${k}</option>`).join('')}</select><button id="sample-go">불러오기</button></div>
+</section>
+<section class="box"><h2>분위기 연출</h2>
+  <div class="muted">분위기를 고르면 새 배치안을 만들어 마감·조명을 바꾸고, Claude가 가구와 소품을 배치합니다. 방 마감은 2D에서 방을 클릭해 바꿀 수 있습니다.</div>
+  <div id="moods"></div>
+  <div id="mood-status"></div>
 </section>
 <details class="box extras" id="extras"><summary>추가 기능</summary>
   <div class="extra"><h3>배치안·총 가격</h3><div id="variants"></div></div>
@@ -90,6 +98,16 @@ ${ruleLines(vText.get(sel.id), wText.get(sel.id))}
 <div class="row"><button data-action="rotate">90° 회전 (R)</button><button data-action="delete" class="danger">삭제 (Delete)</button><button data-action="deselect">닫기 (Esc)</button></div></div>`
         : '',
     )
+
+    // 방 마감 카드: 2D에서 방을 클릭했을 때(가구를 고른 동안은 숨김)
+    set('room-card', ui.selectedRoom && !sel ? roomCardHtml(ui.selectedRoom) : '')
+
+    // 분위기 연출 칸
+    set('moods', MOODS.map((m) => `<div class="mood${d.mood === m.id ? ' on' : ''}" data-kind="mood-card">
+<div class="mood-swatch"><span style="background:${FLOORS[m.dry.floor].swatch}"></span><span style="background:${WALLS[m.dry.wall].swatch}"></span><span style="background:${m.light.background}"></span></div>
+<div class="mood-text"><b>${esc(m.name)}</b><div class="muted">${esc(m.summary)}</div></div>
+<button data-action="mood-apply" data-mood="${m.id}"${moodView.busySince ? ' disabled' : ''}>적용</button></div>`).join(''))
+    set('mood-status', arrangeStatusHtml(moodView, 'mood-retry'))
 
     // ① 로그인
     const a = ui.auth
@@ -136,7 +154,10 @@ ${errorBox(ui.planError, 'plan-retry')}
         return c ? catRow(c, n) : ''
       }).join('')}`
     } else {
-      listHtml += `<div class="group">전체 가구 (${CATALOG.length}종)</div>${CATALOG.map((c) => catRow(c)).join('')}`
+      const furn = CATALOG.filter((c) => c.category !== 'decor')
+      const decor = CATALOG.filter((c) => c.category === 'decor')
+      listHtml += `<div class="group">전체 가구 (${furn.length}종)</div>${furn.map((c) => catRow(c)).join('')}`
+      listHtml += `<div class="group">분위기 소품 (${decor.length}종)</div>${decor.map((c) => catRow(c)).join('')}`
     }
     set(
       'furniture',
@@ -176,13 +197,7 @@ ${errorBox(ui.planError, 'plan-retry')}
     )
 
     // 말로 배치 요청 결과
-    const ar = arrangeView
-    set(
-      'arrange-status',
-      ar.busySince
-        ? `<div class="busy">Claude가 배치하는 중… ${Math.floor((Date.now() - ar.busySince) / 1000)}초</div>`
-        : `${errorBox(ar.error, 'arrange-retry')}${ar.message ? `<div class="ok" data-kind="arrange-result">${esc(ar.message)}</div>` : ''}${ar.dropped.length ? `<div class="caution">규칙 위반으로 뺀 가구: ${ar.dropped.map((x) => `${esc(CATALOG.find((c) => c.id === x.catalogId)?.name ?? x.catalogId)}(${esc(x.reason)})`).join(', ')}</div>` : ''}`,
-    )
+    set('arrange-status', arrangeStatusHtml(arrangeView, 'arrange-retry'))
 
     const saveLabel = { idle: '', saving: '저장 중…', saved: '자동 저장됨 (saves/layout.json)', error: '저장 실패 — 다음 변경 때 다시 저장합니다' }[ui.saveStatus]
     set('save-status', `${ui.loadWarning ? `<div class="err">${esc(ui.loadWarning)}</div>` : ''}<div class="${ui.saveStatus === 'error' ? 'err' : 'muted'}">${saveLabel}</div>`)
@@ -206,6 +221,23 @@ ${errorBox(ui.planError, 'plan-retry')}
     if (act === 'edit-apply') applyEdit(root)
     if (act === 'edit-flip' && app.ui.editTarget) applyResult(flipHinge(app.design.plan, app.ui.editTarget.id))
     if (act === 'walk') toggleWalk()
+    // 방 마감: 견본을 누르면 그 방, '모든 방에 적용'이면 모든 방
+    const roomId = app.ui.selectedRoom
+    const fin = t.closest<HTMLElement>('[data-floor], [data-wall]')
+    if (roomId && fin && act === 'finish') {
+      const patch = fin.dataset.floor ? { floor: fin.dataset.floor as FloorId } : { wall: fin.dataset.wall as WallId }
+      updateDesign((d) => setRoomFinish(d, roomId, patch, finishOf(d.plan, d.finishes, roomId)))
+    }
+    if (roomId && (act === 'finish-all-floor' || act === 'finish-all-wall')) {
+      const cur = finishOf(app.design.plan, app.design.finishes, roomId)
+      const patch = act === 'finish-all-floor' ? { floor: cur.floor } : { wall: cur.wall }
+      updateDesign((d) => setAllRoomsFinish(d, patch, (id) => finishOf(d.plan, d.finishes, id)))
+    }
+    if (act === 'room-close') updateUi({ selectedRoom: null })
+    // 분위기 적용: 새 배치안 → 마감·조명 → Claude가 가구·소품 배치
+    const moodId = t.closest<HTMLElement>('[data-mood]')?.dataset.mood as MoodId | undefined
+    if (act === 'mood-apply' && moodId) void applyMood(moodId)
+    if (act === 'mood-retry' && moodView.lastRequest) void runArrange(moodView.lastRequest, moodView)
     if (act === 'fit-area') fitArea(root)
     // 가구 초기화: 확인 뒤 지금 배치안의 가구만 모두 뺀다
     const n = app.design.items.length
@@ -218,7 +250,7 @@ ${errorBox(ui.planError, 'plan-retry')}
     if (pick) updateDesign((d) => selectItem(d, pick), { save: false })
     if (t.id === 'plan-go') void startPlan(root)
     if (t.id === 'arrange-go') void requestArrange(root.querySelector<HTMLTextAreaElement>('#arrange-text')!.value)
-    if (act === 'arrange-retry' && arrangeView.lastRequest) void requestArrange(arrangeView.lastRequest)
+    if (act === 'arrange-retry' && arrangeView.lastRequest) void runArrange(arrangeView.lastRequest, arrangeView)
     if (t.id === 'sample-go') {
       const name = root.querySelector<HTMLSelectElement>('#sample-pick')!.value
       if (confirm('현재 작업을 덮어씁니다. 예시 도면과 배치로 바꿀까요?')) {
@@ -427,24 +459,38 @@ async function readProductImage(req: { image: string; mediaType: string }) {
   }
 }
 
-// 말로 배치 요청 상태(이 기능의 화면 표시용)
-const arrangeView: { busySince: number | null; error: ErrorView | null; message: string; dropped: { catalogId: string; reason: string }[]; lastRequest: string } = {
-  busySince: null,
-  error: null,
-  message: '',
-  dropped: [],
-  lastRequest: '',
+// Claude 배치 요청의 화면 상태(말로 배치 요청 칸, 분위기 연출 칸이 따로 하나씩 가진다)
+interface ArrangeView {
+  busySince: number | null
+  error: ErrorView | null
+  message: string
+  dropped: { catalogId: string; reason: string }[]
+  lastRequest: string
+  busyText: string
+}
+const newView = (busyText: string): ArrangeView => ({ busySince: null, error: null, message: '', dropped: [], lastRequest: '', busyText })
+const arrangeView = newView('Claude가 배치하는 중…')
+const moodView = newView('Claude가 분위기에 맞게 꾸미는 중…')
+
+function arrangeStatusHtml(v: ArrangeView, retry: string) {
+  if (v.busySince) return `<div class="busy">${esc(v.busyText)} ${Math.floor((Date.now() - v.busySince) / 1000)}초</div>`
+  return `${errorBox(v.error, retry)}${v.message ? `<div class="ok" data-kind="arrange-result">${esc(v.message)}</div>` : ''}${v.dropped.length ? `<div class="caution">규칙 위반으로 뺀 것: ${v.dropped.map((x) => `${esc(CATALOG.find((c) => c.id === x.catalogId)?.name ?? x.catalogId)}(${esc(x.reason)})`).join(', ')}</div>` : ''}`
 }
 
-// Claude에게 배치를 부탁하고, 규칙을 통과한 가구만 상태에 더한다.
 async function requestArrange(text: string) {
   if (!text.trim()) {
     Object.assign(arrangeView, { error: { code: 'bad-request', message: '요청 문장을 적어 주세요' }, message: '', dropped: [] })
     return rerender()
   }
-  Object.assign(arrangeView, { busySince: Date.now(), error: null, message: '', dropped: [], lastRequest: text })
+  await runArrange(text, arrangeView)
+}
+
+// Claude에게 배치를 부탁하고, 규칙을 통과한 가구만 요청을 보낸 배치안에 더한다.
+async function runArrange(text: string, view: ArrangeView) {
+  Object.assign(view, { busySince: Date.now(), error: null, message: '', dropped: [], lastRequest: text })
   rerender()
   const tick = setInterval(rerender, 1000)
+  const variantId = app.design.activeVariant
   try {
     const d = app.design
     const r = await fetch('/api/arrange', {
@@ -454,15 +500,42 @@ async function requestArrange(text: string) {
     })
     const body = await r.json()
     if (!r.ok) throw body.error as ErrorView
-    updateDesign((s) => (body.added as { catalogId: string; x: number; y: number; rotation: 0 | 90 | 180 | 270 }[]).reduce((acc, a) => addItem(acc, a.catalogId, { x: a.x, y: a.y }, a.rotation), s))
-    Object.assign(arrangeView, { busySince: null, message: `${body.message || '배치했습니다.'} (${body.added.length}개 추가)`, dropped: body.dropped })
+    // 기다리는 동안 다른 배치안으로 옮겼으면 요청한 배치안으로 돌아가서 더한다
+    updateDesign((s) => {
+      const base = s.activeVariant === variantId ? s : switchVariant(s, variantId)
+      return (body.added as { catalogId: string; x: number; y: number; rotation: 0 | 90 | 180 | 270 }[]).reduce((acc, a) => addItem(acc, a.catalogId, { x: a.x, y: a.y }, a.rotation), base)
+    })
+    Object.assign(view, { busySince: null, message: `${body.message || '배치했습니다.'} (${body.added.length}개 추가)`, dropped: body.dropped })
   } catch (e) {
     const err = (e as ErrorView)?.code ? (e as ErrorView) : { code: 'call-failed', message: String((e as Error)?.message ?? e) }
-    Object.assign(arrangeView, { busySince: null, error: err })
+    Object.assign(view, { busySince: null, error: err })
   } finally {
     clearInterval(tick)
     rerender()
   }
+}
+
+// 분위기 적용: 확인 → 분위기 이름의 빈 새 배치안 + 마감·조명 → Claude가 가구·소품 배치(사용자 피드백 16:37)
+async function applyMood(id: MoodId) {
+  const mood = moodById(id)!
+  if (!confirm(`'${mood.name}' 분위기를 적용할까요?\n지금 배치는 그대로 두고 새 배치안을 만든 뒤, Claude가 가구와 소품을 배치합니다(30초~1분).`)) return
+  updateUi({ selectedRoom: null })
+  updateDesign((d) => startMoodVariant(d, id))
+  await runArrange(moodRequest(mood), moodView)
+}
+
+// 방 마감 카드: 바닥 6종, 벽 6종 견본
+function roomCardHtml(roomId: string) {
+  const d = app.design
+  const room = d.plan.rooms.find((r) => r.id === roomId)
+  if (!room) return ''
+  const f = finishOf(d.plan, d.finishes, roomId)
+  const sw = (kind: 'floor' | 'wall', id: string, name: string, color: string, on: boolean) =>
+    `<button class="swatch-btn${on ? ' on' : ''}" data-action="finish" data-${kind}="${id}" title="${esc(name)}" data-kind="finish-${kind}"><span class="chip" style="background:${color}"></span><span>${esc(name)}</span></button>`
+  return `<div class="box sel room-card" data-kind="room-card"><div class="sel-head"><b>방 마감 · ${esc(room.name)}</b></div>
+<div class="kv">바닥</div><div class="swatches">${Object.entries(FLOORS).map(([id, v]) => sw('floor', id, v.name, v.swatch, f.floor === id)).join('')}</div>
+<div class="kv">벽</div><div class="swatches">${Object.entries(WALLS).map(([id, v]) => sw('wall', id, v.name, v.swatch, f.wall === id)).join('')}</div>
+<div class="row"><button data-action="finish-all-floor">이 바닥을 모든 방에</button><button data-action="finish-all-wall">이 벽을 모든 방에</button><button data-action="room-close">닫기 (Esc)</button></div></div>`
 }
 
 async function login() {

@@ -6,8 +6,10 @@ import type { CheckResult } from '../shared/rules.ts'
 import type { ProductInfo } from '../shared/validate.ts'
 import catalogJson from '../data/catalog.json'
 import examplePlanJson from '../data/plans/example/plan.json'
+import { DECOR } from '../shared/decor.ts'
 
-export const CATALOG = catalogJson as CatalogItem[]
+// 가구 목록 20종 + 분위기 소품(data/는 고치지 않고 코드의 목록을 붙인다)
+export const CATALOG = [...(catalogJson as CatalogItem[]), ...DECOR]
 export const EXAMPLE_PLAN = examplePlanJson as Plan
 
 export interface AuthView {
@@ -39,6 +41,8 @@ export interface UiState {
   editError: string | null
   /** 통로 폭 경고(W2) 보기. 처음엔 꺼짐(사용자 피드백 15:47) */
   showPassage: boolean
+  /** 마감을 고르려고 클릭한 방(사용자 피드백 16:37) */
+  selectedRoom: string | null
 }
 
 export interface AppState {
@@ -67,6 +71,7 @@ export const app: AppState = {
     editTarget: null,
     editError: null,
     showPassage: false,
+    selectedRoom: null,
   },
   check: evaluate(design0, CATALOG, undefined, false),
 }

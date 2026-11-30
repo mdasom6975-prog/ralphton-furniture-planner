@@ -74,6 +74,8 @@ for (const zone of [v2, root.querySelector<HTMLElement>('#plan-box')!]) {
 window.addEventListener('keydown', (e) => {
   if (isTyping(e)) return
   const id = app.design.selectedId
+  // 방 마감 카드는 Esc로 닫는다(사용자 피드백 16:37)
+  if (!id && e.key === 'Escape' && app.ui.selectedRoom) return updateUi({ selectedRoom: null })
   if (!id) return
   if (e.key === 'r' || e.key === 'R') updateDesign((d) => rotateItem(d, id))
   else if (e.key === 'Delete' || e.key === 'Backspace') {

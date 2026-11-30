@@ -85,6 +85,7 @@ export type FurnitureCategory =
   | 'lamp'
   | 'changing-table'
   | 'generic'
+  | 'decor'
 
 /** 가구 한 종류. width는 정면 폭, depth는 앞뒤 깊이. */
 export interface CatalogItem {
@@ -96,6 +97,8 @@ export interface CatalogItem {
   height: number
   price: number
   color: string
+  /** 분위기 소품만: 바닥(floor)·벽(wall)·가구 위(table). 벽·가구 위 소품은 규칙에서 빠진다. */
+  decor?: 'floor' | 'wall' | 'table'
 }
 
 /** 배치한 가구 하나. x, y는 바닥 직사각형의 중심. rotation은 위에서 볼 때 시계 방향 각도. */

@@ -1,7 +1,8 @@
 // 가운데 2D 평면도(SVG). 상태를 읽어 그리고, 드래그·확대·끌어다 놓기는 상태를 바꾸는 함수로만 처리한다.
 import { app, lookup, onChange, save, updateDesign, updateUi } from './store.ts'
 import { esc, furniturePart, planParts } from './view2d-model.ts'
-import { nearestEditTarget, planBounds, screenToPlan, type ViewBox } from '../shared/geometry.ts'
+import { nearestEditTarget, planBounds, pointInPolygon, screenToPlan, type ViewBox } from '../shared/geometry.ts'
+import { FLOORS, finishOf } from '../shared/finishes.ts'
 import { addItem, moveItem, selectItem } from '../shared/state.ts'
 import { violationTextsByItem, warningTextsByItem } from '../shared/rules.ts'
 import type { Plan } from '../shared/types.ts'
@@ -35,6 +36,15 @@ export function initView2d(host: HTMLElement, tooltip: HTMLElement) {
       if (!drawnPlan || !app.ui.editMode) fit(d.plan)
       drawnPlan = d.plan
     }
+    // 방 바닥색은 고른 마감을 따르고, 마감을 고르는 방은 파란 테두리
+    planLayer.querySelectorAll<SVGPolygonElement>('[data-kind="room"]').forEach((el) => {
+      const id = el.getAttribute('data-room')!
+      el.setAttribute('fill', FLOORS[finishOf(d.plan, d.finishes, id).floor].plan2d)
+      const on = app.ui.selectedRoom === id
+      el.setAttribute('stroke', on ? '#2f6fed' : 'none')
+      el.setAttribute('stroke-width', on ? '6' : '0')
+      el.setAttribute('stroke-dasharray', on ? '14 8' : '')
+    })
     const marks = {
       violation: new Set(app.check.violations.flatMap((v) => v.items)),
       warning: new Set(app.check.warnings.map((w) => w.item)),
@@ -85,6 +95,7 @@ export function initView2d(host: HTMLElement, tooltip: HTMLElement) {
       if (!it) return
       const p = toPlan(e)
       drag = { kind: 'item', id, dx: it.x - p.x, dy: it.y - p.y, moved: false, sx: e.clientX, sy: e.clientY }
+      if (app.ui.selectedRoom) updateUi({ selectedRoom: null })
       if (app.design.selectedId !== id) updateDesign((d) => selectItem(d, id), { save: false })
     } else {
       drag = { kind: 'pan', sx: e.clientX, sy: e.clientY, vb0: { ...vb }, moved: false }
@@ -117,7 +128,13 @@ export function initView2d(host: HTMLElement, tooltip: HTMLElement) {
     drag = null
     // 가구를 놓았을 때만 저장한다(드래그 중에는 저장하지 않음)
     if (d.kind === 'item' && d.moved) void save()
-    if (d.kind === 'pan' && !d.moved && app.design.selectedId) updateDesign((s) => selectItem(s, null), { save: false })
+    // 빈 곳을 끌지 않고 누르면: 가구 선택을 풀고, 그 자리의 방을 마감 고르기 대상으로 고른다(사용자 피드백 16:37)
+    if (d.kind === 'pan' && !d.moved && !app.ui.editMode) {
+      if (app.design.selectedId) updateDesign((s) => selectItem(s, null), { save: false })
+      const p = screenToPlan(vb, svg.getBoundingClientRect(), d.sx, d.sy)
+      const room = app.design.plan.rooms.find((r) => pointInPolygon(p, r.polygon))
+      updateUi({ selectedRoom: room?.id ?? null })
+    }
   }
   svg.addEventListener('pointerup', end)
   svg.addEventListener('pointercancel', end)
