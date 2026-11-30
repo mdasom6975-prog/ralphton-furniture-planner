@@ -13,6 +13,15 @@ export interface DesignState {
   /** 상품 사진으로 추가한 "내 가구" */
   custom: CatalogItem[]
   selectedId: string | null
+  /** 같은 도면 위의 배치안들. 지금 보는 배치안의 가구는 items가 정본이다. */
+  variants: Variant[]
+  activeVariant: string
+}
+
+export interface Variant {
+  id: string
+  name: string
+  items: LayoutItem[]
 }
 
 /** saves/layout.json에 쓰는 형식 */
@@ -22,10 +31,47 @@ export interface SavedFile {
   plan: Plan
   layout: { plan: string; items: LayoutItem[] }
   custom: CatalogItem[]
+  variants?: Variant[]
+  activeVariant?: string
 }
 
 export function createState(plan: Plan, planKey = 'example', items: LayoutItem[] = [], custom: CatalogItem[] = []): DesignState {
-  return { plan, planKey, items, custom, selectedId: null }
+  return { plan, planKey, items, custom, selectedId: null, variants: [{ id: 'v1', name: '배치안 1', items: [] }], activeVariant: 'v1' }
+}
+
+// 지금 배치안의 items를 variants 목록에도 반영한 사본
+function syncedVariants(s: DesignState): Variant[] {
+  return s.variants.map((v) => (v.id === s.activeVariant ? { ...v, items: s.items } : v))
+}
+
+// 지금 배치를 복제해 새 배치안을 만들고 그쪽으로 바꾼다.
+export function addVariant(s: DesignState): DesignState {
+  let n = s.variants.length + 1
+  const ids = new Set(s.variants.map((v) => v.id))
+  while (ids.has(`v${n}`)) n++
+  const v: Variant = { id: `v${n}`, name: `배치안 ${n}`, items: s.items.map((i) => ({ ...i })) }
+  return { ...s, variants: [...syncedVariants(s), v], activeVariant: v.id, items: v.items, selectedId: null }
+}
+
+// 다른 배치안으로 바꾼다. 지금 배치는 원래 배치안에 남는다.
+export function switchVariant(s: DesignState, id: string): DesignState {
+  const target = s.variants.find((v) => v.id === id)
+  if (!target || id === s.activeVariant) return s
+  const variants = syncedVariants(s)
+  return { ...s, variants, activeVariant: id, items: variants.find((v) => v.id === id)!.items, selectedId: null }
+}
+
+// 지금 배치안을 지운다(하나만 남았으면 지우지 않음).
+export function deleteVariant(s: DesignState): DesignState {
+  if (s.variants.length <= 1) return s
+  const rest = s.variants.filter((v) => v.id !== s.activeVariant)
+  return { ...s, variants: rest, activeVariant: rest[0].id, items: rest[0].items, selectedId: null }
+}
+
+// 놓인 가구의 총 가격
+export function totalPrice(s: DesignState, catalog: CatalogItem[]): number {
+  const get = makeLookup(catalog, s.custom)
+  return s.items.reduce((sum, i) => sum + (get(i.catalogId)?.price ?? 0), 0)
 }
 
 export function makeLookup(catalog: CatalogItem[], custom: CatalogItem[]) {
@@ -75,14 +121,15 @@ export function selectItem(state: DesignState, id: string | null): DesignState {
   return { ...state, selectedId: id && state.items.some((i) => i.id === id) ? id : null }
 }
 
-// 새 도면으로 바꾸면 배치를 비운다("내 가구"는 남긴다).
+// 새 도면으로 바꾸면 배치를 비운다("내 가구"는 남기고, 배치안은 하나로 초기화).
 export function setPlan(state: DesignState, plan: Plan, planKey: string): DesignState {
-  return { ...state, plan, planKey, items: [], selectedId: null }
+  return { ...state, plan, planKey, items: [], selectedId: null, variants: [{ id: 'v1', name: '배치안 1', items: [] }], activeVariant: 'v1' }
 }
 
-// 예시 배치 불러오기: 도면과 배치를 통째로 바꾼다.
+// 예시 배치 불러오기: 도면과 배치를 통째로 바꾼다(배치안도 하나로 초기화).
 export function loadLayout(state: DesignState, plan: Plan, planKey: string, items: LayoutItem[]): DesignState {
-  return { ...state, plan, planKey, items: items.map((i) => ({ ...i })), selectedId: null }
+  const copy = items.map((i) => ({ ...i }))
+  return { ...state, plan, planKey, items: copy, selectedId: null, variants: [{ id: 'v1', name: '배치안 1', items: copy }], activeVariant: 'v1' }
 }
 
 // 상품 사진에서 읽은 가구를 "내 가구"로 추가한다.
@@ -101,9 +148,14 @@ export function toSaved(state: DesignState): SavedFile {
     plan: state.plan,
     layout: { plan: state.planKey, items: state.items },
     custom: state.custom,
+    variants: syncedVariants(state),
+    activeVariant: state.activeVariant,
   }
 }
 
 export function fromSaved(f: SavedFile): DesignState {
-  return createState(f.plan, f.planKey ?? f.layout?.plan ?? 'uploaded', f.layout?.items ?? [], f.custom ?? [])
+  const s = createState(f.plan, f.planKey ?? f.layout?.plan ?? 'uploaded', f.layout?.items ?? [], f.custom ?? [])
+  const variants = f.variants?.length ? f.variants : [{ id: 'v1', name: '배치안 1', items: s.items }]
+  const active = variants.some((v) => v.id === f.activeVariant) ? f.activeVariant! : variants[0].id
+  return { ...s, variants, activeVariant: active }
 }

@@ -3,7 +3,7 @@
 import { app, CATALOG, EXAMPLE_PLAN, lookup, onChange, updateDesign, updateUi, type ErrorView } from './store.ts'
 import { esc } from './view2d-model.ts'
 import { PRESETS } from '../shared/presets.ts'
-import { addCustom, addItem, deleteItem, loadLayout, rotateItem, selectItem, setPlan } from '../shared/state.ts'
+import { addCustom, addItem, addVariant, deleteItem, deleteVariant, loadLayout, rotateItem, selectItem, setPlan, switchVariant, totalPrice } from '../shared/state.ts'
 import { RULE_NAMES, violationTextsByItem, warningTextsByItem } from '../shared/rules.ts'
 import { validateProduct, type ProductInfo } from '../shared/validate.ts'
 import type { CatalogItem, FurnitureCategory, Layout } from '../shared/types.ts'
@@ -122,7 +122,10 @@ ${errorBox(ui.planError, 'plan-retry')}
     const warnCount = app.check.warnings.length
     set(
       'placed',
-      `<div class="summary ${badCount ? 'has-bad' : ''}" data-kind="violation-summary">위반 ${badCount}건 · 경고 ${warnCount}건</div>
+      `<div class="row variants"><select id="variant-pick" data-kind="variant-pick">${d.variants.map((v) => `<option value="${esc(v.id)}"${v.id === d.activeVariant ? ' selected' : ''}>${esc(v.name)}</option>`).join('')}</select>
+<button data-action="variant-add" title="지금 배치를 복제해 새 배치안을 만듭니다">새 배치안</button><button data-action="variant-del"${d.variants.length <= 1 ? ' disabled' : ''}>삭제</button></div>
+<div class="total" data-kind="total-price">가구 ${d.items.length}개 · 합계 <b>${won(totalPrice(d, CATALOG))}</b></div>
+<div class="summary ${badCount ? 'has-bad' : ''}" data-kind="violation-summary">위반 ${badCount}건 · 경고 ${warnCount}건</div>
 <div class="placed-list">${d.items.length ? d.items.map((it) => {
         const c = get(it.catalogId)
         const bad = vText.has(it.id)
@@ -150,6 +153,8 @@ ${errorBox(ui.planError, 'plan-retry')}
     if (act === 'product-retry' && lastProductReq) void readProductImage(lastProductReq)
     if (act === 'product-add') addDraft(root)
     if (act === 'product-cancel') updateUi({ productDraft: null })
+    if (act === 'variant-add') updateDesign((d) => addVariant(d))
+    if (act === 'variant-del' && confirm('지금 배치안을 삭제할까요?')) updateDesign((d) => deleteVariant(d))
     const cat = t.closest<HTMLElement>('[data-catalog-id]')?.dataset.catalogId
     if (cat) updateDesign((d) => addItem(d, cat))
     const pick = t.closest<HTMLElement>('[data-select]')?.dataset.select
@@ -165,6 +170,7 @@ ${errorBox(ui.planError, 'plan-retry')}
   root.addEventListener('change', (e) => {
     const t = e.target as HTMLInputElement
     if (t.id === 'preset-pick') updateUi({ presetId: t.value })
+    if (t.id === 'variant-pick') updateDesign((d) => switchVariant(d, t.value))
     if (t.id === 'product-file' && t.files?.[0]) {
       void readFile(t.files[0]).then((img) => readProductImage(img))
       t.value = ''

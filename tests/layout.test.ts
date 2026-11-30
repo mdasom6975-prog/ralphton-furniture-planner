@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { addCustom, addItem, createState, deleteItem, evaluate, loadLayout, moveItem, rotateItem, selectItem, toSaved } from '../shared/state.ts'
+import { addCustom, addItem, addVariant, createState, deleteItem, deleteVariant, evaluate, fromSaved, loadLayout, moveItem, rotateItem, selectItem, switchVariant, toSaved, totalPrice } from '../shared/state.ts'
 import { largestRoomCenter } from '../shared/geometry.ts'
 import { PRESETS } from '../shared/presets.ts'
 import { route, type ApiDeps } from '../server/api.ts'
@@ -105,6 +105,34 @@ describe('저장·불러오기(서버 API 왕복, 임시 폴더)', () => {
     const got = (await route('GET', '/api/layout', null, fakeDeps(dir))).body as any
     expect(got.file.layout.items).toEqual([])
     expect(got.warning).toBe('저장 파일을 읽지 못했습니다')
+  })
+})
+
+describe('선택 3: 총 가격과 배치안 여러 개', () => {
+  it('총 가격은 놓인 가구 가격의 합(내 가구 포함)', () => {
+    let s = loadLayout(createState(examplePlan()), examplePlan(), 'example', sample('01').items)
+    const sum = sample('01').items.reduce((a, i) => a + cat.find((c) => c.id === i.catalogId)!.price, 0)
+    expect(totalPrice(s, cat)).toBe(sum)
+    const added = addCustom(s, { name: 'x', category: 'generic', width: 10, depth: 10, height: 10, price: 12345 })
+    s = addItem(added.state, added.item.id)
+    expect(totalPrice(s, cat)).toBe(sum + 12345)
+  })
+  it('배치안을 복제·전환해도 각 배치가 따로 남고, 저장·불러오기에도 남는다', async () => {
+    let s = loadLayout(createState(examplePlan()), examplePlan(), 'example', sample('02').items)
+    s = addVariant(s)
+    expect(s.variants.map((v) => v.name)).toEqual(['배치안 1', '배치안 2'])
+    s = deleteItem(s, 'desk-1')
+    s = switchVariant(s, 'v1')
+    expect(s.items.some((i) => i.id === 'desk-1')).toBe(true)
+    s = switchVariant(s, 'v2')
+    expect(s.items.some((i) => i.id === 'desk-1')).toBe(false)
+    const dir = await mkdtemp(join(tmpdir(), 'layout-'))
+    await route('PUT', '/api/layout', toSaved(s), fakeDeps(dir))
+    const back = fromSaved(((await route('GET', '/api/layout', null, fakeDeps(dir))).body as any).file)
+    expect(back.activeVariant).toBe('v2')
+    expect(back.items.length).toBe(sample('02').items.length - 1)
+    expect(switchVariant(back, 'v1').items.length).toBe(sample('02').items.length)
+    expect(deleteVariant(back).variants.length).toBe(1)
   })
 })
 
