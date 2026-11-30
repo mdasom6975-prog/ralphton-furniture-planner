@@ -2,7 +2,7 @@
 // 조작은 Blender식: 왼쪽 드래그 회전, Shift/오른쪽 드래그 이동, 휠·핀치 확대, 숫자 1·3·7·0 시점.
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
-import { app, lookup, onChange, updateDesign } from './store.ts'
+import { app, lookup, onChange, setWalkHandler, updateDesign } from './store.ts'
 import { buildFixtureModel, buildModel, rotationToY } from './models3d.ts'
 import { buildFurniture, buildWalls } from '../shared/scene3d.ts'
 import { canWalk, largestRoomCenter, planBounds } from '../shared/geometry.ts'
@@ -11,7 +11,6 @@ import type { Plan } from '../shared/types.ts'
 
 export function initView3d(host: HTMLElement) {
   host.innerHTML = `<canvas data-kind="view3d"></canvas>
-<button class="walk-btn" data-kind="walk-toggle">1인칭 걷기 (F)</button>
 <div class="hint3d">왼쪽 드래그: 회전 · Shift/오른쪽 드래그: 이동 · 휠/핀치: 확대 · 1 앞 · 3 옆 · 7 위 · 0 처음 시점</div>
 <div class="hint3d walk-hint">1인칭: W·A·S·D/방향키 이동 · 드래그로 둘러보기 · F/Esc 끝내기</div>`
   const canvas = host.querySelector('canvas')!
@@ -169,7 +168,8 @@ export function initView3d(host: HTMLElement) {
   const SPEED = 180 // cm/초
   let walk: { x: number; z: number; yaw: number; pitch: number } | null = null
   const keys = new Set<string>()
-  const walkBtn = host.querySelector<HTMLButtonElement>('.walk-btn')!
+  // 버튼은 왼쪽 패널 "추가 기능" 칸에 있다(사용자 피드백 15:47)
+  const walkBtn = { set textContent(t: string) { const b = document.querySelector('#walk-btn'); if (b) b.textContent = t } }
   function lookWalk() {
     if (!walk) return
     const dir = new THREE.Vector3(-Math.sin(walk.yaw) * Math.cos(walk.pitch), Math.sin(walk.pitch), -Math.cos(walk.yaw) * Math.cos(walk.pitch))
@@ -239,7 +239,7 @@ export function initView3d(host: HTMLElement) {
     lookWalk()
   })
   window.addEventListener('pointerup', () => (lookFrom = null))
-  walkBtn.addEventListener('click', () => (walk ? exitWalk() : enterWalk()))
+  setWalkHandler(() => (walk ? exitWalk() : enterWalk()))
 
   // 숫자 키 시점·F 키: 마우스가 3D 화면 위에 있을 때만. 걷는 중에는 이동 키를 받는다.
   let hover = false

@@ -1,6 +1,6 @@
 // 왼쪽 컨트롤 패널. 사용 순서대로 위에서 아래: 로그인 → 평면도 → 가구 목록 → 상품 사진 → 놓인 가구 → 예시.
 // 칸마다 HTML이 바뀔 때만 다시 그려서 입력 중인 칸이 지워지지 않게 한다.
-import { app, CATALOG, EXAMPLE_PLAN, lookup, onChange, rerender, updateDesign, updateUi, type ErrorView } from './store.ts'
+import { app, CATALOG, EXAMPLE_PLAN, lookup, onChange, rerender, toggleWalk, updateDesign, updateUi, type ErrorView } from './store.ts'
 import { esc } from './view2d-model.ts'
 import { PRESETS } from '../shared/presets.ts'
 import { addCustom, addItem, addVariant, deleteItem, deleteVariant, editPlan, loadLayout, rotateItem, selectItem, setPlan, switchVariant, totalPrice } from '../shared/state.ts'
@@ -33,7 +33,6 @@ export function initPanel(root: HTMLElement) {
   <label class="field">전용면적(㎡, 선택) <input type="number" id="plan-area" min="0" step="0.1" placeholder="예: 59.9" /></label>
   <button id="plan-go" class="primary">평면도 변환</button>
   <div id="plan-status"></div>
-  <div id="plan-edit"></div>
 </section>
 <section class="box"><h2>③ 가구 목록</h2><div id="furniture"></div></section>
 <section class="box"><h2>④ 상품 사진으로 추가</h2>
@@ -42,14 +41,20 @@ export function initPanel(root: HTMLElement) {
   <div id="product-card"></div>
 </section>
 <section class="box"><h2>⑤ 놓인 가구</h2><div id="placed"></div></section>
-<section class="box"><h2>말로 배치 요청 (Claude)</h2>
-  <textarea id="arrange-text" rows="2" placeholder="예: 아기 방 꾸며 줘"></textarea>
-  <button id="arrange-go" class="primary">배치 요청</button>
-  <div id="arrange-status"></div>
-</section>
 <section class="box"><h2>⑥ 예시 불러오기</h2>
   <div class="row"><select id="sample-pick">${Object.keys(SAMPLES).map((k) => `<option value="${k}">${k}</option>`).join('')}</select><button id="sample-go">불러오기</button></div>
 </section>
+<details class="box extras" id="extras"><summary>추가 기능</summary>
+  <div class="extra"><h3>배치안·총 가격</h3><div id="variants"></div></div>
+  <div class="extra"><h3>도면 고치기</h3><div id="plan-edit"></div></div>
+  <div class="extra"><h3>말로 배치 요청 (Claude)</h3>
+    <textarea id="arrange-text" rows="2" placeholder="예: 아기 방 꾸며 줘"></textarea>
+    <button id="arrange-go" class="primary">배치 요청</button>
+    <div id="arrange-status"></div>
+  </div>
+  <div class="extra"><h3>3D 1인칭 걷기</h3><button data-action="walk" data-kind="walk-toggle" id="walk-btn">1인칭 걷기 (F)</button></div>
+  <div class="extra"><label class="check"><input type="checkbox" id="passage-toggle" /> 통로 폭 경고 보기 (60cm 미만, 노란 테두리)</label></div>
+</details>
 <div id="save-status"></div>`
 
   const cache = new Map<string, string>()
@@ -128,15 +133,23 @@ ${errorBox(ui.planError, 'plan-retry')}
     set('product-status', `${ui.productBusy ? '<div class="busy">상품 사진 분석 중…</div>' : ''}${errorBox(ui.productError, 'product-retry')}`)
     set('product-card', ui.productDraft ? productCard(ui.productDraft) : '')
 
+    // 추가 기능: 배치안·총 가격(선택 3)
+    set(
+      'variants',
+      `<div class="row variants"><select id="variant-pick" data-kind="variant-pick">${d.variants.map((v) => `<option value="${esc(v.id)}"${v.id === d.activeVariant ? ' selected' : ''}>${esc(v.name)}</option>`).join('')}</select>
+<button data-action="variant-add" title="지금 배치를 복제해 새 배치안을 만듭니다">새 배치안</button><button data-action="variant-del"${d.variants.length <= 1 ? ' disabled' : ''}>삭제</button></div>
+<div class="total" data-kind="total-price">가구 ${d.items.length}개 · 합계 <b>${won(totalPrice(d, CATALOG))}</b></div>`,
+    )
+    // 추가 기능: 통로 폭 경고 체크박스는 상태를 따라간다
+    const pt = root.querySelector<HTMLInputElement>('#passage-toggle')!
+    if (pt.checked !== ui.showPassage) pt.checked = ui.showPassage
+
     // ⑤ 놓인 가구 + 위반 요약
     const badCount = app.check.violations.length
     const warnCount = app.check.warnings.length
     set(
       'placed',
-      `<div class="row variants"><select id="variant-pick" data-kind="variant-pick">${d.variants.map((v) => `<option value="${esc(v.id)}"${v.id === d.activeVariant ? ' selected' : ''}>${esc(v.name)}</option>`).join('')}</select>
-<button data-action="variant-add" title="지금 배치를 복제해 새 배치안을 만듭니다">새 배치안</button><button data-action="variant-del"${d.variants.length <= 1 ? ' disabled' : ''}>삭제</button></div>
-<div class="total" data-kind="total-price">가구 ${d.items.length}개 · 합계 <b>${won(totalPrice(d, CATALOG))}</b></div>
-<div class="summary ${badCount ? 'has-bad' : ''}" data-kind="violation-summary">위반 ${badCount}건 · 경고 ${warnCount}건</div>
+      `<div class="summary ${badCount ? 'has-bad' : ''}" data-kind="violation-summary">위반 ${badCount}건 · 경고 ${warnCount}건</div>
 <div class="placed-list">${d.items.length ? d.items.map((it) => {
         const c = get(it.catalogId)
         const bad = vText.has(it.id)
@@ -176,6 +189,7 @@ ${errorBox(ui.planError, 'plan-retry')}
     if (act === 'edit-toggle') updateUi({ editMode: !app.ui.editMode, editTarget: null, editError: null })
     if (act === 'edit-apply') applyEdit(root)
     if (act === 'edit-flip' && app.ui.editTarget) applyResult(flipHinge(app.design.plan, app.ui.editTarget.id))
+    if (act === 'walk') toggleWalk()
     if (act === 'variant-add') updateDesign((d) => addVariant(d))
     if (act === 'variant-del' && confirm('지금 배치안을 삭제할까요?')) updateDesign((d) => deleteVariant(d))
     const cat = t.closest<HTMLElement>('[data-catalog-id]')?.dataset.catalogId
@@ -196,6 +210,7 @@ ${errorBox(ui.planError, 'plan-retry')}
     const t = e.target as HTMLInputElement
     if (t.id === 'preset-pick') updateUi({ presetId: t.value })
     if (t.id === 'variant-pick') updateDesign((d) => switchVariant(d, t.value))
+    if (t.id === 'passage-toggle') updateUi({ showPassage: t.checked })
     if (t.id === 'product-file' && t.files?.[0]) {
       void readFile(t.files[0]).then((img) => readProductImage(img))
       t.value = ''

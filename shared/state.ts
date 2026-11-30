@@ -82,8 +82,9 @@ export function makeLookup(catalog: CatalogItem[], custom: CatalogItem[]) {
 }
 
 // 현재 상태에서 위반·경고를 다시 계산한다. 상태가 바뀔 때마다 부른다(필수 R1~R3 + 선택 R4·R5).
-export function evaluate(state: DesignState, catalog: CatalogItem[], rules: RuleId[] = [...REQUIRED_RULES, ...OPTIONAL_RULES]): CheckResult {
-  return checkLayout(state.plan, state.items, makeLookup(catalog, state.custom), { rules })
+// passage가 false면 통로 폭 경고(W2)는 빼고 계산한다(화면의 "통로 폭 경고 보기"가 꺼졌을 때).
+export function evaluate(state: DesignState, catalog: CatalogItem[], rules: RuleId[] = [...REQUIRED_RULES, ...OPTIONAL_RULES], passage = true): CheckResult {
+  return checkLayout(state.plan, state.items, makeLookup(catalog, state.custom), { rules, passage })
 }
 
 function nextId(state: DesignState, catalogId: string): string {

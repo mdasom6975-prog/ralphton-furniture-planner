@@ -37,6 +37,8 @@ export interface UiState {
   editMode: boolean
   editTarget: { kind: 'wall' | 'opening'; id: string } | null
   editError: string | null
+  /** 통로 폭 경고(W2) 보기. 처음엔 꺼짐(사용자 피드백 15:47) */
+  showPassage: boolean
 }
 
 export interface AppState {
@@ -64,8 +66,14 @@ export const app: AppState = {
     editMode: false,
     editTarget: null,
     editError: null,
+    showPassage: false,
   },
-  check: evaluate(design0, CATALOG),
+  check: evaluate(design0, CATALOG, undefined, false),
+}
+
+// 지금 상태로 위반·경고를 다시 계산(통로 폭 경고는 켜져 있을 때만)
+function recheck() {
+  app.check = evaluate(app.design, CATALOG, undefined, app.ui.showPassage)
 }
 
 type Renderer = () => void
@@ -85,13 +93,15 @@ export function lookup() {
 // 도면·배치를 바꾼다. 위반을 다시 계산하고, save가 true면 서버에 자동 저장한다.
 export function updateDesign(fn: (d: DesignState) => DesignState, opts: { save?: boolean } = { save: true }) {
   app.design = fn(app.design)
-  app.check = evaluate(app.design, CATALOG)
+  recheck()
   renderAll()
   if (opts.save !== false) void save()
 }
 
 export function updateUi(patch: Partial<UiState>) {
+  const passageChanged = 'showPassage' in patch && patch.showPassage !== app.ui.showPassage
   app.ui = { ...app.ui, ...patch }
+  if (passageChanged) recheck()
   renderAll()
 }
 
@@ -107,6 +117,15 @@ export async function save() {
     // 실패하면 표시만 하고, 다음 변경 때 다시 저장한다
     if (my === saveSeq) updateUi({ saveStatus: 'error' })
   }
+}
+
+// 패널의 "1인칭 걷기" 버튼이 3D 화면의 걷기 모드를 켜고 끈다(3D가 등록한 함수를 부름)
+let walkHandler: (() => void) | null = null
+export function setWalkHandler(fn: () => void) {
+  walkHandler = fn
+}
+export function toggleWalk() {
+  walkHandler?.()
 }
 
 export function rerender() {
