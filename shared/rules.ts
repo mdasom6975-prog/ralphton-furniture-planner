@@ -14,7 +14,7 @@ import {
 } from './geometry.ts'
 
 export type RuleId = 'R1' | 'R2' | 'R3' | 'R4' | 'R5'
-export type WarningId = 'W1'
+export type WarningId = 'W1' | 'W2'
 
 export const RULE_NAMES: Record<RuleId | WarningId, string> = {
   R1: '가구끼리 겹침',
@@ -23,6 +23,40 @@ export const RULE_NAMES: Record<RuleId | WarningId, string> = {
   R4: '앞 공간 막힘',
   R5: '아기 침대가 창문 앞',
   W1: '창문을 가림',
+  W2: '통로가 좁음',
+}
+
+const PASSAGE_MIN = 60
+
+// 두 직사각형이 한 축으로 마주 볼 때(다른 축 투영이 겹칠 때) 사이 틈. 마주 보지 않으면 null.
+export function facingGap(a: Rect, b: Rect): number | null {
+  const ox = Math.min(a.maxX, b.maxX) - Math.max(a.minX, b.minX)
+  const oy = Math.min(a.maxY, b.maxY) - Math.max(a.minY, b.minY)
+  if (ox > 0 && oy <= 0) return -oy
+  if (oy > 0 && ox <= 0) return -ox
+  return null
+}
+
+// 가구와 방 벽(가로·세로 변) 사이 틈 중 가장 작은 값
+function wallGap(r: Rect, poly: { x: number; y: number }[]): number | null {
+  let best: number | null = null
+  for (let i = 0; i < poly.length; i++) {
+    const p = poly[i]
+    const q = poly[(i + 1) % poly.length]
+    let g: number | null = null
+    if (Math.abs(p.x - q.x) < 1e-6) {
+      // 세로 변: y 범위가 겹치면 x 방향 틈
+      const lo = Math.min(p.y, q.y)
+      const hi = Math.max(p.y, q.y)
+      if (Math.min(hi, r.maxY) - Math.max(lo, r.minY) > 0) g = p.x >= r.maxX ? p.x - r.maxX : p.x <= r.minX ? r.minX - p.x : null
+    } else if (Math.abs(p.y - q.y) < 1e-6) {
+      const lo = Math.min(p.x, q.x)
+      const hi = Math.max(p.x, q.x)
+      if (Math.min(hi, r.maxX) - Math.max(lo, r.minX) > 0) g = p.y >= r.maxY ? p.y - r.maxY : p.y <= r.minY ? r.minY - p.y : null
+    }
+    if (g !== null && (best === null || g < best)) best = g
+  }
+  return best
 }
 
 export const REQUIRED_RULES: RuleId[] = ['R1', 'R2', 'R3']
@@ -49,8 +83,10 @@ export interface CheckResult {
 export interface CheckOptions {
   /** 검사할 규칙. 기본은 필수 R1~R3. */
   rules?: RuleId[]
-  /** 경고(W1)도 계산할지. 기본 true. */
+  /** 경고(W1, W2)도 계산할지. 기본 true. */
   warnings?: boolean
+  /** W2 통로 폭 경고를 계산할지. 기본 true. */
+  passage?: boolean
 }
 
 export type CatalogLookup = (catalogId: string) => CatalogItem | undefined
@@ -162,6 +198,25 @@ export function checkLayout(plan: Plan, items: LayoutItem[], lookup: CatalogLook
       if (zones.some((z) => convexOverlap(rectToPolygon(p.rect), z))) {
         warnings.push({ rule: 'W1', item: p.item.id, text: `W1 ${RULE_NAMES.W1}` })
       }
+    }
+  }
+
+  // W2: 가구-가구, 가구-벽 사이 틈이 0보다 크고 60cm 미만이면 경고(가장 좁은 곳 하나만)
+  if (opts.warnings !== false && opts.passage !== false) {
+    for (const p of placed) {
+      if (p.low) continue
+      let min: number | null = null
+      for (const o of placed) {
+        if (o === p || o.low) continue
+        const g = facingGap(p.rect, o.rect)
+        if (g !== null && g > 1e-6 && g < PASSAGE_MIN && (min === null || g < min)) min = g
+      }
+      const room = plan.rooms.find((r) => rectInsidePolygon(p.rect, r.polygon))
+      if (room) {
+        const g = wallGap(p.rect, room.polygon)
+        if (g !== null && g > 1e-6 && g < PASSAGE_MIN && (min === null || g < min)) min = g
+      }
+      if (min !== null) warnings.push({ rule: 'W2', item: p.item.id, text: `W2 ${RULE_NAMES.W2}(${Math.round(min)}cm)` })
     }
   }
 

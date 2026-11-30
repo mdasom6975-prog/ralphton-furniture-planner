@@ -10,7 +10,9 @@
 - [x] 4. 가구 추가·이동·회전, 상품 사진 → 가구, 저장·불러오기
 - [x] 5. 규칙 위반 표시
 - [ ] 사용자 피드백 반영(로컬 화면을 보고 주는 의견)
-- [ ] (필수 통과 후) 빠져도 되는 것: R4·R5 화면 표시 → W2 통로 폭 → …
+- [x] 빠져도 되는 것 1: R4·R5 화면 표시
+- [x] 빠져도 되는 것 2: W2 통로 폭 경고
+- [ ] 빠져도 되는 것 3: 총 가격 표시, 배치안 여러 개 저장과 전환
 
 ## 사람 확인 대기
 
@@ -37,3 +39,4 @@ DoD.md에 없어서 임시로 정하고 넘어간 것을 적는다.
 | 턴 | 한 일 | 확인 결과 | 다음 할 일 |
 | --- | --- | --- | --- |
 | 1 | 공통 로직(shared/geometry·rules·validate·state·presets·scene3d), 서버(auth·claude·store·api), 화면(panel·2D SVG·3D three.js) 구현. 테스트 4개 파일 52개 | `npm test` 52/52 통과, `npm run build` 종료 코드 0. 브라우저: 예시 도면 wall 8·door 5·door-swing 5·window 5·room-label 5, 3D canvas 있음, sample-02 빨간 가구 = chair-1, desk-1, bed-2, rug-3, plant-1(정답과 같음), 목록 클릭으로 가구 +1·새로고침 후 같은 자리, 실제 드래그로 desk-1 이동 → 그 위반만 사라짐, 3D 클릭 선택이 2D와 공유. 실제 Claude 호출: 평면도 21.4초 방 5개 방별 면적 차이 0.00㎡, 상품 사진(sofa.png) 2.1초 expected.json과 같음 | 사용자 피드백 반영 |
+| 2 | 선택 1: 위반 계산에 R4·R5 포함(evaluate 기본값). 선택 2: W2 통로 폭 경고(가구-가구, 가구-벽 틈 0 초과 60cm 미만, 가장 좁은 곳 하나) | `npm test` 56/56 통과. 브라우저: sample-03 빨간 가구 = bed-2, chair-1, crib-1, dresser-1, lamp-2, shelf-1, wardrobe-2(answers.json 필수 4 + 선택 3과 같음), sample-02는 그대로 5개 | 사용자 피드백 반영, 선택 3 |

@@ -2,7 +2,7 @@
 // 화면(2D·3D·패널)은 이 상태를 읽어 그리기만 하고, 바꿀 때는 아래 함수만 쓴다.
 import type { CatalogItem, LayoutItem, Plan } from './types.ts'
 import { largestRoomCenter } from './geometry.ts'
-import { checkLayout, type CheckResult, type RuleId } from './rules.ts'
+import { checkLayout, OPTIONAL_RULES, REQUIRED_RULES, type CheckResult, type RuleId } from './rules.ts'
 import type { ProductInfo } from './validate.ts'
 
 export interface DesignState {
@@ -35,8 +35,8 @@ export function makeLookup(catalog: CatalogItem[], custom: CatalogItem[]) {
   return (id: string) => m.get(id)
 }
 
-// 현재 상태에서 위반·경고를 다시 계산한다. 상태가 바뀔 때마다 부른다.
-export function evaluate(state: DesignState, catalog: CatalogItem[], rules?: RuleId[]): CheckResult {
+// 현재 상태에서 위반·경고를 다시 계산한다. 상태가 바뀔 때마다 부른다(필수 R1~R3 + 선택 R4·R5).
+export function evaluate(state: DesignState, catalog: CatalogItem[], rules: RuleId[] = [...REQUIRED_RULES, ...OPTIONAL_RULES]): CheckResult {
   return checkLayout(state.plan, state.items, makeLookup(catalog, state.custom), { rules })
 }
 
