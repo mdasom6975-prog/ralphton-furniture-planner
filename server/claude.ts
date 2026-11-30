@@ -1,7 +1,7 @@
 // Agent SDK로 평면도·상품 사진을 읽는다. 테스트에서는 queryFn을 가짜로 바꿔 끼운다.
 import { query as sdkQuery } from '@anthropic-ai/claude-agent-sdk'
 import { extractJson, validatePlan, validateProduct, type ProductInfo } from '../shared/validate.ts'
-import { scalePlanToArea } from '../shared/geometry.ts'
+import { fitPlanToExclusive } from '../shared/area.ts'
 import type { Plan } from '../shared/types.ts'
 import { roomOverlaps, snapPlan, type RoomOverlap } from '../shared/plan-quality.ts'
 
@@ -120,7 +120,8 @@ export async function convertFloorplan(image: ImageInput, areaM2: number | undef
     if (r.overlaps.length) throw new ConvertError('bad-format', `결과가 도면 형식에 맞지 않음: 방이 겹칩니다(${overlapText(r.overlaps)})`)
   }
   const useArea = areaM2 && areaM2 > 0 && r.raw.hasDimensions !== true
-  return useArea ? scalePlanToArea(r.plan, areaM2) : r.plan
+  // 보정 기준은 화면에 보이는 전용면적과 같다(벽 중심선, 발코니 제외)
+  return useArea ? fitPlanToExclusive(r.plan, [], areaM2).plan : r.plan
 }
 
 // 상품 사진 → 가구 정보(이름·크기·가격·종류)

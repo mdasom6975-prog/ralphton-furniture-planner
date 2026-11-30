@@ -3,11 +3,12 @@
 import { app, CATALOG, EXAMPLE_PLAN, lookup, onChange, rerender, toggleWalk, updateDesign, updateUi, type ErrorView } from './store.ts'
 import { esc } from './view2d-model.ts'
 import { PRESETS } from '../shared/presets.ts'
-import { addCustom, addItem, addVariant, deleteItem, deleteVariant, editPlan, loadLayout, rotateItem, selectItem, setPlan, switchVariant, totalPrice } from '../shared/state.ts'
+import { addCustom, addItem, addVariant, clearItems, deleteItem, deleteVariant, editPlan, loadLayout, rotateItem, selectItem, setPlan, switchVariant, totalPrice } from '../shared/state.ts'
 import { RULE_NAMES, violationTextsByItem, warningTextsByItem } from '../shared/rules.ts'
 import { validateProduct, type ProductInfo } from '../shared/validate.ts'
 import { flipHinge, setOpeningPosition, setWallLength, wallAxisLabel, type EditResult } from '../shared/plan-edit.ts'
 import { wallLength } from '../shared/geometry.ts'
+import { exclusiveArea, fitPlanToExclusive, formatExclusive, type ExclusiveArea } from '../shared/area.ts'
 import type { CatalogItem, FurnitureCategory, Layout } from '../shared/types.ts'
 import sample01 from '../samples/sample-01.json'
 import sample02 from '../samples/sample-02.json'
@@ -22,16 +23,21 @@ const CATEGORY_LABELS: Record<FurnitureCategory, string> = {
 const won = (n: number) => `${n.toLocaleString('ko-KR')}원`
 
 let lastPlanReq: { image: string; mediaType: string; areaM2: number | null } | null = null
+// 전용면적 입력칸: 마지막으로 계산한 도면과 값, 사용자가 직접 고쳤는지
+let areaPlan: unknown = null
+let areaNow: ExclusiveArea | null = null
+let areaDirty = false
 let lastProductReq: { image: string; mediaType: string } | null = null
 
 export function initPanel(root: HTMLElement) {
   root.innerHTML = `
 <div id="sel-card"></div>
 <section class="box"><h2>① Claude 계정</h2><div id="auth"></div></section>
-<section class="box"><h2>② 평면도</h2>
-  <label class="field">평면도 캡처 <input type="file" id="plan-file" accept="image/*" /></label>
-  <label class="field">전용면적(㎡, 선택) <input type="number" id="plan-area" min="0" step="0.1" placeholder="예: 59.9" /></label>
-  <button id="plan-go" class="primary">평면도 변환</button>
+<section class="box" id="plan-box"><h2>② 평면도</h2>
+  <label class="field">평면도 캡처 <span class="muted">(이 칸이나 가운데 2D 칸에 이미지를 끌어다 놓아도 됩니다)</span><input type="file" id="plan-file" accept="image/*" /></label>
+  <label class="field">전용면적(㎡) <input type="number" id="plan-area" min="0" step="0.1" placeholder="예: 59.9" data-kind="area-input" /></label>
+  <div class="row"><button id="plan-go" class="primary">평면도 변환</button><button data-action="fit-area" title="입력한 전용면적에 맞게 도면 전체 크기를 늘리거나 줄입니다">이 면적으로 크기 맞추기</button></div>
+  <div id="area-info" data-kind="area-info"></div>
   <div id="plan-status"></div>
 </section>
 <section class="box"><h2>③ 가구 목록</h2><div id="furniture"></div></section>
@@ -97,6 +103,16 @@ ${a.state === 'no-cli' ? '<div class="err">Claude Code(claude 명령)가 설치�
 ${ui.loginRequested && a.state !== 'logged-in' ? '<div class="muted">브라우저에 뜬 Claude 로그인 창에서 로그인을 마쳐 주세요. 상태는 자동으로 바뀝니다.</div>' : ''}`,
     )
 
+    // ② 전용면적: 도면이 바뀌면 계산값을 보여 주고 입력칸도 자동으로 채운다(사용자 피드백 16:11)
+    if (areaPlan !== d.plan) {
+      areaPlan = d.plan
+      areaNow = exclusiveArea(d.plan)
+      const input = root.querySelector<HTMLInputElement>('#plan-area')!
+      input.value = areaNow.exclusiveM2 > 0 ? areaNow.exclusiveM2.toFixed(1) : ''
+      areaDirty = false
+    }
+    set('area-info', areaNow && areaNow.exclusiveM2 > 0 ? `<div class="area-info">${esc(formatExclusive(areaNow))}</div>` : '')
+
     // ② 평면도 상태
     set(
       'plan-status',
@@ -149,7 +165,7 @@ ${errorBox(ui.planError, 'plan-retry')}
     const warnCount = app.check.warnings.length
     set(
       'placed',
-      `<div class="summary ${badCount ? 'has-bad' : ''}" data-kind="violation-summary">위반 ${badCount}건 · 경고 ${warnCount}건</div>
+      `<div class="row summary-row"><div class="summary ${badCount ? 'has-bad' : ''}" data-kind="violation-summary">위반 ${badCount}건 · 경고 ${warnCount}건</div><button data-action="clear-items" data-kind="clear-items" class="danger"${d.items.length ? '' : ' disabled'}>가구 모두 빼기</button></div>
 <div class="placed-list">${d.items.length ? d.items.map((it) => {
         const c = get(it.catalogId)
         const bad = vText.has(it.id)
@@ -190,6 +206,10 @@ ${errorBox(ui.planError, 'plan-retry')}
     if (act === 'edit-apply') applyEdit(root)
     if (act === 'edit-flip' && app.ui.editTarget) applyResult(flipHinge(app.design.plan, app.ui.editTarget.id))
     if (act === 'walk') toggleWalk()
+    if (act === 'fit-area') fitArea(root)
+    // 가구 초기화: 확인 뒤 지금 배치안의 가구만 모두 뺀다
+    const n = app.design.items.length
+    if (act === 'clear-items' && n && confirm(`놓인 가구 ${n}개를 모두 뺄까요?`)) updateDesign((d) => clearItems(d))
     if (act === 'variant-add') updateDesign((d) => addVariant(d))
     if (act === 'variant-del' && confirm('지금 배치안을 삭제할까요?')) updateDesign((d) => deleteVariant(d))
     const cat = t.closest<HTMLElement>('[data-catalog-id]')?.dataset.catalogId
@@ -205,6 +225,9 @@ ${errorBox(ui.planError, 'plan-retry')}
         updateDesign((d) => loadLayout(d, EXAMPLE_PLAN, 'example', SAMPLES[name].items))
       }
     }
+  })
+  root.addEventListener('input', (e) => {
+    if ((e.target as HTMLElement).id === 'plan-area') areaDirty = true
   })
   root.addEventListener('change', (e) => {
     const t = e.target as HTMLInputElement
@@ -283,8 +306,11 @@ function catRow(c: CatalogItem, count?: number) {
 
 function errorBox(err: ErrorView | null, retry: string) {
   if (!err) return ''
-  const title = err.code === 'not-logged-in' ? '로그인 안 됨' : err.code === 'bad-format' ? '결과 형식 오류' : 'Claude 호출 실패'
-  return `<div class="errbox"><b>${title}</b><div>${esc(err.message)}</div>${err.code === 'not-logged-in' ? '' : `<button data-action="${retry}">다시 시도</button>`}</div>`
+  const title =
+    err.code === 'not-logged-in' ? '로그인 안 됨' : err.code === 'bad-format' ? '결과 형식 오류' : err.code === 'bad-request' ? '입력 확인' : 'Claude 호출 실패'
+  // 로그인 안 됨·입력 문제는 같은 요청을 다시 보내도 안 되므로 '다시 시도'를 띄우지 않는다
+  const canRetry = err.code !== 'not-logged-in' && err.code !== 'bad-request'
+  return `<div class="errbox"><b>${title}</b><div>${esc(err.message)}</div>${canRetry ? `<button data-action="${retry}">다시 시도</button>` : ''}</div>`
 }
 
 function productCard(p: ProductInfo) {
@@ -332,9 +358,40 @@ async function startPlan(root: HTMLElement) {
     updateUi({ planError: { code: 'bad-request', message: '평면도 이미지를 먼저 골라 주세요' } })
     return
   }
-  const area = Number(root.querySelector<HTMLInputElement>('#plan-area')!.value)
   const img = await readFile(file)
-  await convertPlan({ ...img, areaM2: area > 0 ? area : null })
+  await convertPlan({ ...img, areaM2: typedArea(root) })
+}
+
+// 사용자가 직접 고친 전용면적만 보정에 쓴다(자동으로 채운 값은 지금 도면의 값이라 새 평면도에 쓰면 안 됨)
+function typedArea(root: HTMLElement): number | null {
+  const v = Number(root.querySelector<HTMLInputElement>('#plan-area')!.value)
+  return areaDirty && v > 0 ? v : null
+}
+
+// 끌어다 놓은 평면도 이미지를 바로 변환한다(사용자 피드백 16:11)
+export async function convertPlanFile(file: File) {
+  if (!file.type.startsWith('image/')) {
+    updateUi({ planError: { code: 'bad-request', message: '이미지 파일만 올릴 수 있습니다' } })
+    return
+  }
+  if (app.design.items.length && !confirm('새 평면도로 바꾸면 지금 배치가 비워집니다. 계속할까요?')) return
+  const root = document.querySelector<HTMLElement>('#panel')!
+  const img = await readFile(file)
+  await convertPlan({ ...img, areaM2: typedArea(root) })
+}
+
+// "이 면적으로 크기 맞추기": 도면 전체(가구 위치 포함)를 입력한 전용면적에 맞춘다
+function fitArea(root: HTMLElement) {
+  const v = Number(root.querySelector<HTMLInputElement>('#plan-area')!.value)
+  if (!(v > 0)) {
+    updateUi({ planError: { code: 'bad-request', message: '맞출 전용면적(㎡)을 입력해 주세요' } })
+    return
+  }
+  updateUi({ planError: null })
+  updateDesign((d) => {
+    const r = fitPlanToExclusive(d.plan, d.items, v)
+    return editPlan(d, r.plan, r.items)
+  })
 }
 
 // 평면도 변환. 실패하면 원인을 보여 주고 이전 도면·배치는 그대로 둔다.

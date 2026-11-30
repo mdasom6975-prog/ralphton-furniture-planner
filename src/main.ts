@@ -1,6 +1,6 @@
 import './style.css'
 import { app, onChange, updateDesign, updateUi } from './store.ts'
-import { initPanel, refreshAuth } from './panel.ts'
+import { convertPlanFile, initPanel, refreshAuth } from './panel.ts'
 import { initView2d } from './view2d.ts'
 import { initView3d, isTyping } from './view3d.ts'
 import { deleteItem, fromSaved, rotateItem, selectItem, type SavedFile } from '../shared/state.ts'
@@ -32,6 +32,43 @@ onChange(() => {
   busy.style.display = s ? 'flex' : 'none'
   if (s) busy.textContent = `평면도 분석 중… ${Math.floor((Date.now() - s) / 1000)}초`
 })
+
+// 평면도 이미지 끌어다 놓기: 2D 칸과 ② 평면도 칸(사용자 피드백 16:11)
+const dropHint = document.createElement('div')
+dropHint.id = 'drop2d'
+dropHint.textContent = '여기에 놓으면 평면도를 변환합니다'
+v2.appendChild(dropHint)
+const hasFiles = (e: DragEvent) => !!e.dataTransfer && [...e.dataTransfer.types].includes('Files')
+for (const zone of [v2, root.querySelector<HTMLElement>('#plan-box')!]) {
+  let depth = 0
+  const show = (on: boolean) => {
+    zone.classList.toggle('drop-on', on)
+    if (zone === v2) dropHint.style.display = on ? 'flex' : 'none'
+  }
+  zone.addEventListener('dragenter', (e) => {
+    if (!hasFiles(e)) return
+    depth++
+    show(true)
+  })
+  zone.addEventListener('dragover', (e) => {
+    if (!hasFiles(e)) return
+    e.preventDefault()
+    e.dataTransfer!.dropEffect = 'copy'
+  })
+  zone.addEventListener('dragleave', (e) => {
+    if (!hasFiles(e)) return
+    depth = Math.max(0, depth - 1)
+    if (!depth) show(false)
+  })
+  zone.addEventListener('drop', (e) => {
+    if (!hasFiles(e)) return
+    e.preventDefault()
+    depth = 0
+    show(false)
+    const file = e.dataTransfer!.files[0]
+    if (file) void convertPlanFile(file)
+  })
+}
 
 // 키보드: R 회전, Delete 삭제, Esc 선택 해제(입력 칸에서는 무시)
 window.addEventListener('keydown', (e) => {

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { addCustom, addItem, addVariant, createState, deleteItem, deleteVariant, evaluate, fromSaved, loadLayout, moveItem, rotateItem, selectItem, switchVariant, toSaved, totalPrice } from '../shared/state.ts'
+import { addCustom, addItem, addVariant, clearItems, createState, deleteItem, deleteVariant, evaluate, fromSaved, loadLayout, moveItem, rotateItem, selectItem, switchVariant, toSaved, totalPrice } from '../shared/state.ts'
 import { largestRoomCenter } from '../shared/geometry.ts'
 import { PRESETS } from '../shared/presets.ts'
 import { route, type ApiDeps } from '../server/api.ts'
@@ -133,6 +133,21 @@ describe('선택 3: 총 가격과 배치안 여러 개', () => {
     expect(back.items.length).toBe(sample('02').items.length - 1)
     expect(switchVariant(back, 'v1').items.length).toBe(sample('02').items.length)
     expect(deleteVariant(back).variants.length).toBe(1)
+  })
+})
+
+describe('가구 초기화(사용자 피드백 16:16)', () => {
+  it('지금 배치안의 가구만 모두 빠지고, 도면·내 가구·다른 배치안은 그대로', () => {
+    let s = loadLayout(createState(examplePlan()), examplePlan(), 'example', sample('02').items)
+    s = addCustom(s, { name: '내 소파', category: 'sofa', width: 200, depth: 90, height: 80, price: 1 }).state
+    s = addVariant(s) // 배치안 2 = 복제본
+    s = selectItem(s, 'desk-1')
+    s = clearItems(s)
+    expect(s.items).toEqual([])
+    expect(s.selectedId).toBeNull()
+    expect(s.custom.length).toBe(1)
+    expect(s.plan).toEqual(examplePlan())
+    expect(switchVariant(s, 'v1').items.length).toBe(sample('02').items.length)
   })
 })
 

@@ -118,6 +118,11 @@ export function deleteItem(state: DesignState, id: string): DesignState {
   return { ...state, items: state.items.filter((i) => i.id !== id), selectedId: state.selectedId === id ? null : state.selectedId }
 }
 
+// 가구 초기화: 지금 배치안의 가구를 모두 뺀다(도면·내 가구·다른 배치안은 그대로)
+export function clearItems(state: DesignState): DesignState {
+  return { ...state, items: [], selectedId: null }
+}
+
 export function selectItem(state: DesignState, id: string | null): DesignState {
   return { ...state, selectedId: id && state.items.some((i) => i.id === id) ? id : null }
 }

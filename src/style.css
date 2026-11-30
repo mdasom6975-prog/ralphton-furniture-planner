@@ -60,6 +60,10 @@ button.danger { color: #c62828; }
 .edit-box { margin-top: 8px; padding: 8px; border: 1px solid #c9d8ff; background: #f3f7ff; border-radius: 8px; }
 #arrange-text { width: 100%; font: inherit; padding: 6px; border: 1px solid #ccc; border-radius: 6px; resize: vertical; margin-bottom: 6px; }
 .total { margin: 4px 0; padding: 4px 6px; background: #f6f4ef; border-radius: 6px; }
+.summary-row { margin: 0; align-items: center; flex-wrap: nowrap; }
+.summary-row .summary { flex: 1; }
+.summary-row button { white-space: nowrap; }
+button:disabled { opacity: .45; cursor: default; }
 .summary { font-weight: 600; padding: 4px 6px; border-radius: 6px; background: #eef6ee; color: #2e7d32; }
 .summary.has-bad { background: #fdecea; color: #c62828; }
 .placed-list { max-height: 220px; overflow-y: auto; margin-top: 4px; }
@@ -85,6 +89,9 @@ svg.editing [data-kind="door-swing"] { stroke-width: 6; }
 .room-area { fill: #7a6a50; }
 .room-label { pointer-events: none; }
 #busy2d { display: none; position: absolute; inset: 34px 0 0 0; z-index: 5; align-items: center; justify-content: center; background: rgba(255,255,255,.7); font-size: 18px; color: #2f4fa0; font-weight: 600; }
+#drop2d { display: none; position: absolute; inset: 34px 8px 8px 8px; z-index: 6; align-items: center; justify-content: center; border: 3px dashed #2f6fed; border-radius: 10px; background: rgba(243,247,255,.88); color: #2f4fa0; font-size: 18px; font-weight: 700; pointer-events: none; }
+#plan-box.drop-on { outline: 3px dashed #2f6fed; outline-offset: -3px; background: #f3f7ff; }
+.area-info { margin: 6px 0 2px; padding: 5px 7px; background: #f6f4ef; border-radius: 6px; color: #4a4030; font-weight: 600; }
 #tooltip { display: none; position: fixed; z-index: 50; background: #222; color: #fff; padding: 6px 9px; border-radius: 6px; font-size: 12px; pointer-events: none; max-width: 280px; }
 .tt-title { font-weight: 700; margin-bottom: 3px; }
 .tt-bad { color: #ff8a80; }

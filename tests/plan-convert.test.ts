@@ -6,6 +6,7 @@ import { LOGIN_ARGS, parseStatus } from '../server/auth.ts'
 import { MODEL, convertFloorplan } from '../server/claude.ts'
 import { route, type ApiDeps } from '../server/api.ts'
 import { examplePlan, mirroredPlan, smallPlan } from './fixtures.ts'
+import { exclusiveArea } from '../shared/area.ts'
 
 describe('필수 1: 정답 plan.json으로 방 개수와 면적', () => {
   const plan = examplePlan()
@@ -116,12 +117,19 @@ describe('Agent SDK 호출(가짜 SDK)', () => {
     expect(seen[0].tools).toEqual([])
     expect(seen[0].settingSources).toEqual([])
   })
-  it('API 경로로 부르면 도면이 오고, 전용면적을 주면 보정된다', async () => {
+  // DoD 변경(16:11): 보정 기준이 "방 면적 합"에서 "전용면적(벽 중심선, 발코니 제외)"으로 바뀌어 이 테스트도 새 기준으로 고쳤다
+  it('API 경로로 부르면 도면이 오고, 전용면적을 주면 그 전용면적에 맞게 보정된다(치수선 없는 경우)', async () => {
     const half = scalePlan(examplePlan(), 0.5)
     const deps = fakeDeps({ queryFn: fakeQuery(JSON.stringify(half)) })
-    const r = await route('POST', '/api/convert/plan', { image: 'data:image/png;base64,aGk=', areaM2: totalRoomAreaM2(examplePlan()) }, deps)
+    const r = await route('POST', '/api/convert/plan', { image: 'data:image/png;base64,aGk=', areaM2: 88 }, deps)
     expect(r.status).toBe(200)
-    expect(totalRoomAreaM2((r.body as any).plan)).toBeCloseTo(totalRoomAreaM2(examplePlan()), 6)
+    expect(Math.abs(exclusiveArea((r.body as any).plan).exclusiveM2 - 88)).toBeLessThanOrEqual(0.3)
+    expect(totalRoomAreaM2((r.body as any).plan)).toBeCloseTo(totalRoomAreaM2(examplePlan()), 0)
+  })
+  it('치수선이 있다고 답하면(hasDimensions) 전용면적 입력으로 보정하지 않는다', async () => {
+    const deps = fakeDeps({ queryFn: fakeQuery(JSON.stringify({ ...examplePlan(), hasDimensions: true })) })
+    const r = await route('POST', '/api/convert/plan', { image: 'aGk=', areaM2: 40 }, deps)
+    expect(Math.abs(exclusiveArea((r.body as any).plan).exclusiveM2 - 88)).toBeLessThanOrEqual(0.3)
   })
   it('형식이 틀린 응답은 422 bad-format', async () => {
     const deps = fakeDeps({ queryFn: fakeQuery(JSON.stringify({ ...examplePlan(), rooms: [] })) })
