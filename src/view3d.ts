@@ -3,7 +3,7 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { app, lookup, onChange, updateDesign } from './store.ts'
-import { buildModel, rotationToY } from './models3d.ts'
+import { buildFixtureModel, buildModel, rotationToY } from './models3d.ts'
 import { buildFurniture, buildWalls } from '../shared/scene3d.ts'
 import { canWalk, largestRoomCenter, planBounds } from '../shared/geometry.ts'
 import { selectItem } from '../shared/state.ts'
@@ -83,6 +83,13 @@ export function initView3d(host: HTMLElement) {
       const mesh = new THREE.Mesh(new THREE.ShapeGeometry(shape), floorMat)
       mesh.rotation.x = -Math.PI / 2
       planGroup.add(mesh)
+    }
+    // 붙박이 설비(변기·욕조·싱크 등)
+    for (const fx of plan.fixtures ?? []) {
+      const m = buildFixtureModel(fx)
+      m.position.set(fx.x, 0, fx.y)
+      m.rotation.y = rotationToY(fx.rotation)
+      planGroup.add(m)
     }
     const b = planBounds(plan)
     center = new THREE.Vector3((b.minX + b.maxX) / 2, 0, (b.minY + b.maxY) / 2)

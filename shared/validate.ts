@@ -1,5 +1,5 @@
 // Claude가 만든 JSON이 도면·가구 형식에 맞는지 검사하고, 응답 문장에서 JSON을 꺼낸다.
-import type { CatalogItem, FurnitureCategory, Plan } from './types.ts'
+import type { CatalogItem, Fixture, FixtureType, FurnitureCategory, Plan } from './types.ts'
 
 export interface ValidationResult<T> {
   ok: boolean
@@ -81,7 +81,24 @@ export function validatePlan(v: any): ValidationResult<Plan> {
     openings: v.openings,
     rooms: v.rooms,
   }
+  const fixtures = validFixtures(v.fixtures)
+  if (fixtures.length) plan.fixtures = fixtures
   return { ok: true, value: plan, errors: [] }
+}
+
+export const FIXTURE_TYPES: FixtureType[] = ['bathtub', 'toilet', 'washbasin', 'shower', 'counter', 'kitchen-sink', 'cooktop']
+
+// 설비 목록에서 형식이 맞는 것만 남긴다(틀린 항목은 버리고 도면은 그대로 쓴다).
+export function validFixtures(list: unknown): Fixture[] {
+  if (!Array.isArray(list)) return []
+  const out: Fixture[] = []
+  list.forEach((f: any, k) => {
+    if (!f || !FIXTURE_TYPES.includes(f.type)) return
+    if (![f.x, f.y, f.width, f.depth].every(isNum) || f.width <= 0 || f.depth <= 0) return
+    const rotation = [0, 90, 180, 270].includes(f.rotation) ? f.rotation : 0
+    out.push({ id: typeof f.id === 'string' && f.id ? f.id : `fx-${k + 1}`, type: f.type, x: f.x, y: f.y, width: f.width, depth: f.depth, rotation })
+  })
+  return out
 }
 
 export type ProductInfo = Omit<CatalogItem, 'id' | 'color'>

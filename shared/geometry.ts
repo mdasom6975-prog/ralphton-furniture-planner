@@ -256,6 +256,7 @@ export function scalePlan(plan: Plan, k: number): Plan {
     walls: plan.walls.map((w) => ({ ...w, a: sp(w.a), b: sp(w.b), thickness: w.thickness * k })),
     openings: plan.openings.map((o) => ({ ...o, t: o.t * k, width: o.width * k })),
     rooms: plan.rooms.map((r) => ({ ...r, polygon: r.polygon.map(sp) })),
+    ...(plan.fixtures ? { fixtures: plan.fixtures.map((f) => ({ ...f, x: f.x * k, y: f.y * k, width: f.width * k, depth: f.depth * k })) } : {}),
   }
 }
 

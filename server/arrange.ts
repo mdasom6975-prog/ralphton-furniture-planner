@@ -23,13 +23,14 @@ export interface ArrangeResult {
 const SYSTEM = `너는 집 도면 위에 가구를 놓는 배치 도우미다. 설명 없이 JSON 객체 하나만 출력한다.
 형식: {"message":사용자에게 한두 문장 설명,"items":[{"catalogId":목록 id,"x":중심 x cm,"y":중심 y cm,"rotation":0|90|180|270}]}
 좌표: cm, x 오른쪽, y 아래쪽. 회전은 위에서 볼 때 시계 방향. 회전 0/180이면 바닥 크기가 width×depth, 90/270이면 depth×width. 회전 0은 정면이 아래(+y), 90은 왼쪽, 180은 위, 270은 오른쪽.
-지켜야 할 규칙: R1 가구끼리 겹치지 않기(높이 2cm 이하 러그는 예외), R2 가구 바닥 전체가 한 방 polygon 안, R3 문이 열리는 사분원(경첩 중심, 반지름 문 폭)과 겹치지 않기, R4 옷장·서랍장·냉장고·세탁기 정면 앞 60cm 비우기, R5 아기 침대는 창문 앞 60cm 구역 피하기.
+지켜야 할 규칙: R1 가구끼리, 또 가구와 붙박이 설비(fixtures: 변기·욕조·상판 등)가 겹치지 않기(높이 2cm 이하 러그는 예외), R2 가구 바닥 전체가 한 방 polygon 안, R3 문이 열리는 사분원(경첩 중심, 반지름 문 폭)과 겹치지 않기, R4 옷장·서랍장·냉장고·세탁기 정면 앞 60cm 비우기, R5 아기 침대는 창문 앞 60cm 구역 피하기.
 새로 놓을 가구만 items에 적는다. 이미 놓인 가구는 옮기지 않는다. 목록에 있는 catalogId만 쓴다.`
 
 function describe(input: ArrangeInput): string {
   const rooms = input.plan.rooms.map((r) => ({ id: r.id, name: r.name, areaM2: +roomAreaM2(r).toFixed(1), polygon: r.polygon }))
   const cat = input.catalog.map((c) => ({ id: c.id, name: c.name, category: c.category, width: c.width, depth: c.depth, height: c.height }))
-  return JSON.stringify({ rooms, walls: input.plan.walls, openings: input.plan.openings, placed: input.items, catalog: cat })
+  // 설비(변기·욕조 등)도 겹치면 안 되는 장애물로 알려 준다
+  return JSON.stringify({ rooms, walls: input.plan.walls, openings: input.plan.openings, fixtures: input.plan.fixtures ?? [], placed: input.items, catalog: cat })
 }
 
 async function ask(queryFn: QueryFn, prompt: string): Promise<any> {

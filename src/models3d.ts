@@ -1,7 +1,7 @@
 // 선택 6: 가구 종류별 간단한 3D 모델(기본 도형 조합).
 // 로컬 좌표: 가로(width)는 x, 깊이(depth)는 z, 정면은 +z, 바닥은 y=0.
 import * as THREE from 'three'
-import type { CatalogItem } from '../shared/types.ts'
+import type { CatalogItem, Fixture } from '../shared/types.ts'
 
 type Mat = THREE.Material
 
@@ -121,6 +121,52 @@ export function buildModel(c: CatalogItem, color: THREE.Color, emissive: THREE.C
     }
     default:
       box(g, main, W, H, D)
+  }
+  return g
+}
+
+// 붙박이 설비 3D 모델(흰색·회색). 로컬 좌표는 가구와 같다(정면 +z).
+export function buildFixtureModel(fx: Fixture): THREE.Group {
+  const g = new THREE.Group()
+  const white = new THREE.MeshStandardMaterial({ color: '#f7f7f5', roughness: 0.4 })
+  const grey = new THREE.MeshStandardMaterial({ color: '#c9ccd1', roughness: 0.5 })
+  const dark = new THREE.MeshStandardMaterial({ color: '#3f3f46', roughness: 0.6 })
+  const W = fx.width
+  const D = fx.depth
+  switch (fx.type) {
+    case 'toilet': {
+      const tank = Math.min(D * 0.3, 22)
+      box(g, white, W, 75, tank, 0, 37.5, -D / 2 + tank / 2)
+      const bowl = new THREE.Mesh(new THREE.CylinderGeometry(W * 0.42, W * 0.35, 40, 20), white)
+      bowl.scale.z = (D - tank) / (W * 0.84)
+      bowl.position.set(0, 20, -D / 2 + tank + (D - tank) / 2)
+      g.add(bowl)
+      break
+    }
+    case 'washbasin':
+      box(g, grey, W * 0.3, 70, D * 0.3, 0, 35, -D / 4)
+      box(g, white, W, 15, D, 0, 77.5)
+      break
+    case 'bathtub':
+      box(g, white, W, 55, D)
+      box(g, grey, W - 14, 2, D - 14, 0, 55)
+      break
+    case 'shower':
+      box(g, grey, W, 5, D)
+      for (const sx of [-1, 1]) box(g, new THREE.MeshStandardMaterial({ color: '#bfe3f5', transparent: true, opacity: 0.35 }), 2, 200, D, sx * (W / 2 - 1), 100, 0)
+      break
+    case 'counter':
+      box(g, new THREE.MeshStandardMaterial({ color: '#8b6b53', roughness: 0.7 }), W, 86, D, 0, 43)
+      box(g, grey, W, 4, D, 0, 88)
+      break
+    case 'kitchen-sink':
+      box(g, grey, W, 90, D, 0, 45)
+      box(g, new THREE.MeshStandardMaterial({ color: '#9aa7b4' }), W - 10, 2, D - 10, 0, 91)
+      break
+    case 'cooktop':
+      box(g, grey, W, 90, D, 0, 45)
+      box(g, dark, W - 4, 2, D - 4, 0, 91)
+      break
   }
   return g
 }

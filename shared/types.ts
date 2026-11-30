@@ -50,6 +50,21 @@ export interface Plan {
   walls: Wall[]
   openings: Opening[]
   rooms: Room[]
+  /** 붙박이 설비(선택). 예시 plan.json에는 없다. */
+  fixtures?: Fixture[]
+}
+
+export type FixtureType = 'bathtub' | 'toilet' | 'washbasin' | 'shower' | 'counter' | 'kitchen-sink' | 'cooktop'
+
+/** 붙박이 설비. 좌표·회전은 가구(LayoutItem)와 같다. width는 정면 폭, depth는 깊이. */
+export interface Fixture {
+  id: string
+  type: FixtureType
+  x: number
+  y: number
+  width: number
+  depth: number
+  rotation: 0 | 90 | 180 | 270
 }
 
 export type FurnitureCategory =

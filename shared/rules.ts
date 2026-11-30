@@ -1,5 +1,5 @@
 // 배치 규칙 검사(RULES.md). 위반(R1~R5)과 경고(W1 창문 가림)를 계산한다.
-import type { CatalogItem, LayoutItem, Plan } from './types.ts'
+import type { CatalogItem, FixtureType, LayoutItem, Plan } from './types.ts'
 import {
   convexOverlap,
   doorSwing,
@@ -24,6 +24,16 @@ export const RULE_NAMES: Record<RuleId | WarningId, string> = {
   R5: '아기 침대가 창문 앞',
   W1: '창문을 가림',
   W2: '통로가 좁음',
+}
+
+export const FIXTURE_NAMES: Record<FixtureType, string> = {
+  bathtub: '욕조',
+  toilet: '변기',
+  washbasin: '세면대',
+  shower: '샤워부스',
+  counter: '주방 상판',
+  'kitchen-sink': '주방 싱크',
+  cooktop: '쿡탑',
 }
 
 const PASSAGE_MIN = 60
@@ -132,6 +142,17 @@ export function checkLayout(plan: Plan, items: LayoutItem[], lookup: CatalogLook
             },
           })
         }
+      }
+    }
+  }
+
+  // R1(설비): 낮은 가구를 뺀 가구가 붙박이 설비(변기·욕조 등)와 겹치면 위반. 설비 하나당 1개.
+  if (rules.has('R1')) {
+    for (const fx of plan.fixtures ?? []) {
+      const fr = footprintRect(fx, fx)
+      for (const p of placed) {
+        if (p.low || !rectsOverlap(fr, p.rect)) continue
+        violations.push({ rule: 'R1', items: [p.item.id], text: { [p.item.id]: `R1 설비와 겹침(${FIXTURE_NAMES[fx.type]})` } })
       }
     }
   }

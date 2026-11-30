@@ -40,7 +40,8 @@ const PLAN_PROMPT = `너는 아파트 평면도 이미지를 도면 JSON으로 �
  "walls":[{"id":string,"a":{"x":n,"y":n},"b":{"x":n,"y":n},"thickness":n}],
  "openings":[{"id":string,"type":"door","wall":벽id,"t":벽 a끝에서 개구부 중심까지 거리,"width":n,"hinge":"start"|"end","opensInto":방id},
              {"id":string,"type":"window","wall":벽id,"t":n,"width":n}],
- "rooms":[{"id":string,"name":방 이름(한국어, 그림에 적힌 대로),"polygon":[{"x":n,"y":n},...]}]}
+ "rooms":[{"id":string,"name":방 이름(한국어, 그림에 적힌 대로),"polygon":[{"x":n,"y":n},...]}],
+ "fixtures":[{"id":string,"type":"bathtub"|"toilet"|"washbasin"|"shower"|"counter"|"kitchen-sink"|"cooktop","x":중심 x,"y":중심 y,"width":정면 폭,"depth":깊이,"rotation":0|90|180|270}]}
 순서대로 작업한다:
 1. 치수선(mm)을 위·아래·왼쪽·오른쪽 모두 읽어 누적 위치를 구하고 cm로 바꿔 grid에 적는다. 위와 아래 치수선은 칸 나누기가 다를 수 있으니 둘 다 쓴다. 전체 가로·세로는 치수선 합계와 같아야 한다. 치수선이 없으면 문 폭(약 90cm)과 방 면적 표기로 크기를 추정하고 grid는 빈 배열로 둔다.
 2. 바깥벽을 grid 바깥 끝에 놓는다(두께 20cm). 안쪽벽(두께 12cm)은 그림에서 치수선 눈금과 맞는 자리면 그 grid 값에, 아니면 가까운 두 grid 선 사이 비율로 위치를 정한다. 벽은 가로·세로로만 그리고 벽끼리 끝점이 정확히 만나게 한다.
@@ -48,7 +49,8 @@ const PLAN_PROMPT = `너는 아파트 평면도 이미지를 도면 JSON으로 �
 4. 벽 없이 이어진 한 공간에 이름표가 둘이면(예: 거실과 주방 및 식당) 두 이름표 사이를 곧은 선으로 나눠 두 방으로 만든다.
 5. 방끼리 절대 겹치면 안 된다. 어떤 바닥 점도 두 방에 동시에 들어가면 안 된다. 이름표가 없는 붙박이장·설비 칸·창고는 방으로 만들지 않는다.
 6. 문: 호(부채꼴)의 중심이 경첩이다. hinge는 경첩이 벽 a쪽 끝이면 start, b쪽 끝이면 end. opensInto는 호가 그려진 쪽 방. 문 폭은 호의 반지름이다.
-7. 창문은 바깥벽의 얇은 이중선·밝은 선 구간이다. 모든 문과 창문은 실제로 있는 벽 위에 둔다.`
+7. 창문은 바깥벽의 얇은 이중선·밝은 선 구간이다. 모든 문과 창문은 실제로 있는 벽 위에 둔다.
+8. 그림에 그려진 붙박이 설비를 fixtures에 모두 적는다: 욕조(bathtub), 변기(toilet), 세면대(washbasin), 샤워부스(shower), 주방 상판(counter), 상판 위 개수대(kitchen-sink), 가스레인지·쿡탑(cooktop). 그림 속 크기와 자리를 그대로 cm로 옮긴다. 회전은 가구와 같다: 0이면 정면(사람이 쓰는 쪽)이 아래(+y), 90이면 왼쪽, 180이면 위, 270이면 오른쪽. 변기·세면대·상판은 등이 벽에 붙고 정면이 방 쪽을 본다. 개수대·쿡탑은 상판 위에 겹쳐 놓아도 된다. 설비가 없으면 빈 배열.`
 
 const PRODUCT_PROMPT = `너는 가구 상품 상세 페이지 캡처에서 가구 정보를 읽는 변환기다. 설명 없이 JSON 객체 하나만 출력한다.
 형식: {"name":상품명,"category":"sofa"|"bed"|"crib"|"wardrobe"|"dresser"|"desk"|"chair"|"shelf"|"table"|"tv-stand"|"fridge"|"washer"|"rug"|"plant"|"lamp"|"changing-table"|"generic","width":정면 폭 cm,"depth":깊이 cm,"height":높이 cm,"price":원 단위 정수}

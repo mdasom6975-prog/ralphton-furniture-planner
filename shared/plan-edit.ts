@@ -38,7 +38,9 @@ export function setWallLength(plan: Plan, items: LayoutItem[], wallId: string, n
   }
   const rooms = plan.rooms.map((r) => ({ ...r, polygon: r.polygon.map(shift) }))
   const moved = items.map((i) => (i[axis] > line + 1e-6 ? { ...i, [axis]: i[axis] + delta } : i))
-  return { ok: true, plan: { ...plan, walls, openings, rooms }, items: moved }
+  // 설비도 가구처럼 기준선 뒤에 있으면 같이 민다
+  const fixtures = plan.fixtures?.map((f) => (f[axis] > line + 1e-6 ? { ...f, [axis]: f[axis] + delta } : f))
+  return { ok: true, plan: { ...plan, walls, openings, rooms, ...(fixtures ? { fixtures } : {}) }, items: moved }
 }
 
 // 문·창문을 벽을 따라 옮긴다(t = 벽 a 끝에서 중심까지 거리). 벽 밖으로는 못 나간다.

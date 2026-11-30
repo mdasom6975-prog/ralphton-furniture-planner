@@ -1,5 +1,5 @@
 // 2D 도면 SVG를 문자열로 만든다. 화면과 테스트(요소 개수)가 같은 함수를 쓴다.
-import type { CatalogItem, LayoutItem, Plan } from '../shared/types.ts'
+import type { CatalogItem, Fixture, LayoutItem, Plan } from '../shared/types.ts'
 import {
   doorSwing,
   footprintRect,
@@ -17,8 +17,49 @@ export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', 
 const f = (n: number) => +n.toFixed(2)
 
 export interface Part {
-  kind: 'room' | 'wall' | 'door' | 'door-swing' | 'window' | 'room-label'
+  kind: 'room' | 'wall' | 'door' | 'door-swing' | 'window' | 'room-label' | 'fixture'
   svg: string
+}
+
+// 설비 기호. 가운데 (0,0), 가로 W(정면 폭)·세로 D, 정면은 +y(아래). 회전은 가구와 같다.
+export function fixtureSvg(fx: Fixture): string {
+  const W = fx.width
+  const D = fx.depth
+  const x0 = -W / 2
+  const y0 = -D / 2
+  const line = 'fill="#ffffff" stroke="#6b7280" stroke-width="1.5"'
+  let body = ''
+  switch (fx.type) {
+    case 'toilet': {
+      // 뒤쪽 물탱크 + 앞쪽 둥근 변좌
+      const tank = Math.min(D * 0.3, 22)
+      body = `<rect x="${f(x0)}" y="${f(y0)}" width="${f(W)}" height="${f(tank)}" rx="3" ${line} />
+<ellipse cx="0" cy="${f(y0 + tank + (D - tank) / 2)}" rx="${f(W * 0.42)}" ry="${f((D - tank) / 2)}" ${line} />`
+      break
+    }
+    case 'washbasin':
+      body = `<rect x="${f(x0)}" y="${f(y0)}" width="${f(W)}" height="${f(D)}" rx="6" ${line} /><ellipse cx="0" cy="${f(D * 0.05)}" rx="${f(W * 0.32)}" ry="${f(D * 0.3)}" ${line} />`
+      break
+    case 'bathtub':
+      body = `<rect x="${f(x0)}" y="${f(y0)}" width="${f(W)}" height="${f(D)}" rx="4" ${line} /><rect x="${f(x0 + 7)}" y="${f(y0 + 7)}" width="${f(W - 14)}" height="${f(D - 14)}" rx="${f(Math.min(W, D) / 3)}" ${line} />`
+      break
+    case 'shower':
+      body = `<rect x="${f(x0)}" y="${f(y0)}" width="${f(W)}" height="${f(D)}" ${line} /><line x1="${f(x0)}" y1="${f(y0)}" x2="${f(-x0)}" y2="${f(-y0)}" stroke="#9ca3af" /><line x1="${f(-x0)}" y1="${f(y0)}" x2="${f(x0)}" y2="${f(-y0)}" stroke="#9ca3af" />`
+      break
+    case 'counter':
+      body = `<rect x="${f(x0)}" y="${f(y0)}" width="${f(W)}" height="${f(D)}" fill="#e5e1d8" stroke="#6b7280" stroke-width="1.5" />`
+      break
+    case 'kitchen-sink':
+      body = `<rect x="${f(x0)}" y="${f(y0)}" width="${f(W)}" height="${f(D)}" rx="3" ${line} /><rect x="${f(x0 + 5)}" y="${f(y0 + 5)}" width="${f(W - 10)}" height="${f(D - 10)}" rx="4" fill="#dbe4ee" stroke="#6b7280" />`
+      break
+    case 'cooktop': {
+      const r = Math.min(W, D) / 5
+      body = `<rect x="${f(x0)}" y="${f(y0)}" width="${f(W)}" height="${f(D)}" fill="#3f3f46" stroke="#27272a" />` +
+        [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([sx, sy]) => `<circle cx="${f((sx * W) / 4)}" cy="${f((sy * D) / 4)}" r="${f(r)}" fill="none" stroke="#d4d4d8" stroke-width="1.5" />`).join('')
+      break
+    }
+  }
+  return `<g data-kind="fixture" data-id="${esc(fx.id)}" data-type="${fx.type}" transform="translate(${f(fx.x)} ${f(fx.y)}) rotate(${fx.rotation})">${body}</g>`
 }
 
 // 도면(방 바닥, 벽, 문, 여닫이 호, 창문, 방 이름)을 조각 목록으로 만든다.
@@ -86,6 +127,7 @@ export function planParts(plan: Plan): Part[] {
       svg: `<path data-kind="door-swing" data-id="${esc(o.id)}" d="M ${f(closed.x)} ${f(closed.y)} A ${f(r)} ${f(r)} 0 0 ${sweep} ${f(open.x)} ${f(open.y)}" fill="none" stroke="#888" stroke-width="1.5" stroke-dasharray="6 5" />`,
     })
   }
+  for (const fx of plan.fixtures ?? []) parts.push({ kind: 'fixture', svg: fixtureSvg(fx) })
   // 방 이름 글자 크기는 도면 크기에 비례(작은 도면·큰 도면 모두 읽히게)
   const b = planBounds(plan)
   const fs = Math.max(b.maxX - b.minX, b.maxY - b.minY) / 34
@@ -102,6 +144,7 @@ export function planParts(plan: Plan): Part[] {
 
 export function planElementCounts(plan: Plan): Record<string, number> {
   const c: Record<string, number> = { wall: 0, door: 0, 'door-swing': 0, window: 0, 'room-label': 0 }
+  if (plan.fixtures?.length) c.fixture = 0
   for (const p of planParts(plan)) if (p.kind in c) c[p.kind]++
   return c
 }
