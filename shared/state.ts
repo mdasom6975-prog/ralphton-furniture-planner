@@ -95,9 +95,9 @@ function nextId(state: DesignState, catalogId: string): string {
 }
 
 // 가구 추가. at이 없으면 가장 큰 방 가운데에 놓는다. 새 가구는 선택된다.
-export function addItem(state: DesignState, catalogId: string, at?: { x: number; y: number }): DesignState {
+export function addItem(state: DesignState, catalogId: string, at?: { x: number; y: number }, rotation: LayoutItem['rotation'] = 0): DesignState {
   const pos = at ?? largestRoomCenter(state.plan)
-  const item: LayoutItem = { id: nextId(state, catalogId), catalogId, x: Math.round(pos.x), y: Math.round(pos.y), rotation: 0 }
+  const item: LayoutItem = { id: nextId(state, catalogId), catalogId, x: Math.round(pos.x), y: Math.round(pos.y), rotation }
   return { ...state, items: [...state.items, item], selectedId: item.id }
 }
 

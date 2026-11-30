@@ -51,6 +51,7 @@ button.danger { color: #c62828; }
 .placed.on { background: #e8efff; }
 .placed[data-violation="true"] .name { color: #c62828; }
 .variants { margin: 0 0 6px; }
+#arrange-text { width: 100%; font: inherit; padding: 6px; border: 1px solid #ccc; border-radius: 6px; resize: vertical; margin-bottom: 6px; }
 .total { margin: 4px 0; padding: 4px 6px; background: #f6f4ef; border-radius: 6px; }
 .summary { font-weight: 600; padding: 4px 6px; border-radius: 6px; background: #eef6ee; color: #2e7d32; }
 .summary.has-bad { background: #fdecea; color: #c62828; }

@@ -1,6 +1,6 @@
 // 왼쪽 컨트롤 패널. 사용 순서대로 위에서 아래: 로그인 → 평면도 → 가구 목록 → 상품 사진 → 놓인 가구 → 예시.
 // 칸마다 HTML이 바뀔 때만 다시 그려서 입력 중인 칸이 지워지지 않게 한다.
-import { app, CATALOG, EXAMPLE_PLAN, lookup, onChange, updateDesign, updateUi, type ErrorView } from './store.ts'
+import { app, CATALOG, EXAMPLE_PLAN, lookup, onChange, rerender, updateDesign, updateUi, type ErrorView } from './store.ts'
 import { esc } from './view2d-model.ts'
 import { PRESETS } from '../shared/presets.ts'
 import { addCustom, addItem, addVariant, deleteItem, deleteVariant, loadLayout, rotateItem, selectItem, setPlan, switchVariant, totalPrice } from '../shared/state.ts'
@@ -39,6 +39,11 @@ export function initPanel(root: HTMLElement) {
   <div id="product-card"></div>
 </section>
 <section class="box"><h2>⑤ 놓인 가구</h2><div id="placed"></div></section>
+<section class="box"><h2>말로 배치 요청 (Claude)</h2>
+  <textarea id="arrange-text" rows="2" placeholder="예: 아기 방 꾸며 줘"></textarea>
+  <button id="arrange-go" class="primary">배치 요청</button>
+  <div id="arrange-status"></div>
+</section>
 <section class="box"><h2>⑥ 예시 불러오기</h2>
   <div class="row"><select id="sample-pick">${Object.keys(SAMPLES).map((k) => `<option value="${k}">${k}</option>`).join('')}</select><button id="sample-go">불러오기</button></div>
 </section>
@@ -135,6 +140,15 @@ ${errorBox(ui.planError, 'plan-retry')}
       }).join('') : '<div class="muted">아직 놓인 가구가 없습니다.</div>'}</div>`,
     )
 
+    // 말로 배치 요청 결과
+    const ar = arrangeView
+    set(
+      'arrange-status',
+      ar.busySince
+        ? `<div class="busy">Claude가 배치하는 중… ${Math.floor((Date.now() - ar.busySince) / 1000)}초</div>`
+        : `${errorBox(ar.error, 'arrange-retry')}${ar.message ? `<div class="ok" data-kind="arrange-result">${esc(ar.message)}</div>` : ''}${ar.dropped.length ? `<div class="caution">규칙 위반으로 뺀 가구: ${ar.dropped.map((x) => `${esc(CATALOG.find((c) => c.id === x.catalogId)?.name ?? x.catalogId)}(${esc(x.reason)})`).join(', ')}</div>` : ''}`,
+    )
+
     const saveLabel = { idle: '', saving: '저장 중…', saved: '자동 저장됨 (saves/layout.json)', error: '저장 실패 — 다음 변경 때 다시 저장합니다' }[ui.saveStatus]
     set('save-status', `${ui.loadWarning ? `<div class="err">${esc(ui.loadWarning)}</div>` : ''}<div class="${ui.saveStatus === 'error' ? 'err' : 'muted'}">${saveLabel}</div>`)
   }
@@ -160,6 +174,8 @@ ${errorBox(ui.planError, 'plan-retry')}
     const pick = t.closest<HTMLElement>('[data-select]')?.dataset.select
     if (pick) updateDesign((d) => selectItem(d, pick), { save: false })
     if (t.id === 'plan-go') void startPlan(root)
+    if (t.id === 'arrange-go') void requestArrange(root.querySelector<HTMLTextAreaElement>('#arrange-text')!.value)
+    if (act === 'arrange-retry' && arrangeView.lastRequest) void requestArrange(arrangeView.lastRequest)
     if (t.id === 'sample-go') {
       const name = root.querySelector<HTMLSelectElement>('#sample-pick')!.value
       if (confirm('현재 작업을 덮어씁니다. 예시 도면과 배치로 바꿀까요?')) {
@@ -283,6 +299,44 @@ async function readProductImage(req: { image: string; mediaType: string }) {
   } catch (e) {
     const err = (e as ErrorView)?.code ? (e as ErrorView) : { code: 'call-failed', message: String((e as Error)?.message ?? e) }
     updateUi({ productBusy: false, productError: err })
+  }
+}
+
+// 말로 배치 요청 상태(이 기능의 화면 표시용)
+const arrangeView: { busySince: number | null; error: ErrorView | null; message: string; dropped: { catalogId: string; reason: string }[]; lastRequest: string } = {
+  busySince: null,
+  error: null,
+  message: '',
+  dropped: [],
+  lastRequest: '',
+}
+
+// Claude에게 배치를 부탁하고, 규칙을 통과한 가구만 상태에 더한다.
+async function requestArrange(text: string) {
+  if (!text.trim()) {
+    Object.assign(arrangeView, { error: { code: 'bad-request', message: '요청 문장을 적어 주세요' }, message: '', dropped: [] })
+    return rerender()
+  }
+  Object.assign(arrangeView, { busySince: Date.now(), error: null, message: '', dropped: [], lastRequest: text })
+  rerender()
+  const tick = setInterval(rerender, 1000)
+  try {
+    const d = app.design
+    const r = await fetch('/api/arrange', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ request: text, plan: d.plan, items: d.items, catalog: [...CATALOG, ...d.custom] }),
+    })
+    const body = await r.json()
+    if (!r.ok) throw body.error as ErrorView
+    updateDesign((s) => (body.added as { catalogId: string; x: number; y: number; rotation: 0 | 90 | 180 | 270 }[]).reduce((acc, a) => addItem(acc, a.catalogId, { x: a.x, y: a.y }, a.rotation), s))
+    Object.assign(arrangeView, { busySince: null, message: `${body.message || '배치했습니다.'} (${body.added.length}개 추가)`, dropped: body.dropped })
+  } catch (e) {
+    const err = (e as ErrorView)?.code ? (e as ErrorView) : { code: 'call-failed', message: String((e as Error)?.message ?? e) }
+    Object.assign(arrangeView, { busySince: null, error: err })
+  } finally {
+    clearInterval(tick)
+    rerender()
   }
 }
 

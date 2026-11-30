@@ -3,6 +3,7 @@ import type { IncomingMessage } from 'node:http'
 import { defaultLauncher, defaultRunner, getStatus, startLogin, type Launcher, type Runner } from './auth.ts'
 import { ConvertError, convertFloorplan, readProduct, type QueryFn } from './claude.ts'
 import { DEFAULT_DIR, loadLayout, saveLayout } from './store.ts'
+import { arrange } from './arrange.ts'
 import type { SavedFile } from '../shared/state.ts'
 
 // 브라우저가 부르는 서버 API. Vite 개발 서버 안에서 Node로 돈다.
@@ -55,6 +56,21 @@ export async function route(method: string, path: string, body: any, deps: ApiDe
         return ok({ plan: await convertFloorplan(image, area > 0 ? area : undefined, deps.queryFn) })
       }
       return ok({ product: await readProduct(image, deps.queryFn) })
+    } catch (e) {
+      if (e instanceof ConvertError) return fail(e.code === 'bad-format' ? 422 : 502, e.code, e.message)
+      return fail(502, 'call-failed', `Claude 호출 실패: ${(e as Error).message}`)
+    }
+  }
+
+  // 선택 4: 말로 배치 요청
+  if (path === '/api/arrange' && method === 'POST') {
+    if (typeof body?.request !== 'string' || !body.request.trim() || !body?.plan || !Array.isArray(body?.catalog)) {
+      return fail(400, 'bad-request', '요청 문장이 없습니다')
+    }
+    const status = await getStatus(deps.run)
+    if (status.state !== 'logged-in') return fail(401, 'not-logged-in', 'Claude 계정을 먼저 연결해 주세요')
+    try {
+      return ok(await arrange({ request: body.request, plan: body.plan, items: body.items ?? [], catalog: body.catalog }, deps.queryFn))
     } catch (e) {
       if (e instanceof ConvertError) return fail(e.code === 'bad-format' ? 422 : 502, e.code, e.message)
       return fail(502, 'call-failed', `Claude 호출 실패: ${(e as Error).message}`)
