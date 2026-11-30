@@ -1,7 +1,7 @@
 // 가운데 2D 평면도(SVG). 상태를 읽어 그리고, 드래그·확대·끌어다 놓기는 상태를 바꾸는 함수로만 처리한다.
-import { app, lookup, onChange, save, updateDesign } from './store.ts'
+import { app, lookup, onChange, save, updateDesign, updateUi } from './store.ts'
 import { esc, furniturePart, planParts } from './view2d-model.ts'
-import { planBounds, screenToPlan, type ViewBox } from '../shared/geometry.ts'
+import { nearestEditTarget, planBounds, screenToPlan, type ViewBox } from '../shared/geometry.ts'
 import { addItem, moveItem, selectItem } from '../shared/state.ts'
 import { violationTextsByItem, warningTextsByItem } from '../shared/rules.ts'
 import type { Plan } from '../shared/types.ts'
@@ -31,7 +31,8 @@ export function initView2d(host: HTMLElement, tooltip: HTMLElement) {
     const d = app.design
     if (drawnPlan !== d.plan) {
       planLayer.innerHTML = planParts(d.plan).map((p) => p.svg).join('')
-      fit(d.plan)
+      // 도면을 고치는 중에는 화면을 다시 맞추지 않는다(보던 자리 유지)
+      if (!drawnPlan || !app.ui.editMode) fit(d.plan)
       drawnPlan = d.plan
     }
     const marks = {
@@ -48,6 +49,14 @@ export function initView2d(host: HTMLElement, tooltip: HTMLElement) {
         return c ? furniturePart(it, c, marks) : ''
       })
       .join('')
+    // 도면 고치기 모드: 가구는 흐리게, 고른 벽·문은 파랗게
+    svg.classList.toggle('editing', app.ui.editMode)
+    planLayer.querySelectorAll('.edit-on').forEach((e) => e.classList.remove('edit-on'))
+    const t = app.ui.editTarget
+    if (app.ui.editMode && t) {
+      const sel = t.kind === 'wall' ? `[data-wall="${CSS.escape(t.id)}"]` : `[data-kind="door"][data-id="${CSS.escape(t.id)}"], [data-kind="window"][data-id="${CSS.escape(t.id)}"], [data-kind="door-swing"][data-id="${CSS.escape(t.id)}"]`
+      planLayer.querySelectorAll(sel).forEach((e) => e.classList.add('edit-on'))
+    }
   }
   onChange(render)
 
@@ -57,6 +66,17 @@ export function initView2d(host: HTMLElement, tooltip: HTMLElement) {
 
   svg.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return
+    // 도면 고치기 모드에서는 벽·문·창문을 고른다
+    if (app.ui.editMode) {
+      // 선이 가늘어 정확히 맞히기 어려우므로 화면 12px 안의 가장 가까운 문·창문, 없으면 벽을 고른다
+      const r = svg.getBoundingClientRect()
+      const tol = 12 / Math.min(r.width / vb.w, r.height / vb.h)
+      const hit = nearestEditTarget(app.design.plan, toPlan(e), tol)
+      if (hit) {
+        updateUi({ editTarget: hit, editError: null })
+        return
+      }
+    }
     const g = (e.target as Element).closest('[data-kind="furniture"]')
     svg.setPointerCapture(e.pointerId)
     if (g) {

@@ -33,6 +33,10 @@ export interface UiState {
   presetId: string
   saveStatus: 'idle' | 'saving' | 'saved' | 'error'
   loadWarning: string | null
+  /** 선택 5: 도면 고치기 모드와 고를 대상(벽·문·창문) */
+  editMode: boolean
+  editTarget: { kind: 'wall' | 'opening'; id: string } | null
+  editError: string | null
 }
 
 export interface AppState {
@@ -57,6 +61,9 @@ export const app: AppState = {
     presetId: 'all',
     saveStatus: 'idle',
     loadWarning: null,
+    editMode: false,
+    editTarget: null,
+    editError: null,
   },
   check: evaluate(design0, CATALOG),
 }

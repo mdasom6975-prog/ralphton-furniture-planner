@@ -287,6 +287,35 @@ export function planBounds(plan: Plan): Rect {
   return r
 }
 
+function distToSegment(p: Point, a: Point, b: Point): number {
+  const dx = b.x - a.x
+  const dy = b.y - a.y
+  const l2 = dx * dx + dy * dy
+  const t = l2 ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2)) : 0
+  return Math.hypot(p.x - (a.x + dx * t), p.y - (a.y + dy * t))
+}
+
+// 도면 고치기: 점(cm)에서 tol 안의 가장 가까운 문·창문(벽 위 구간 + 문 여닫이 범위), 없으면 벽
+export function nearestEditTarget(plan: Plan, p: Point, tol: number): { kind: 'wall' | 'opening'; id: string } | null {
+  let best: { kind: 'wall' | 'opening'; id: string; d: number } | null = null
+  for (const o of plan.openings) {
+    const w = plan.walls.find((x) => x.id === o.wall)
+    if (!w) continue
+    let d = distToSegment(p, pointOnWall(w, o.t - o.width / 2), pointOnWall(w, o.t + o.width / 2)) - w.thickness / 2
+    if (o.type === 'door') {
+      const s = doorSwing(plan, o)
+      if (s && convexOverlap(swingPolygon(s, 16), [p, { x: p.x + 0.01, y: p.y }, { x: p.x, y: p.y + 0.01 }])) d = 0
+    }
+    if (d <= tol && (!best || d < best.d)) best = { kind: 'opening', id: o.id, d }
+  }
+  if (best) return { kind: best.kind, id: best.id }
+  for (const w of plan.walls) {
+    const d = distToSegment(p, w.a, w.b) - w.thickness / 2
+    if (d <= tol && (!best || d < best.d)) best = { kind: 'wall', id: w.id, d }
+  }
+  return best ? { kind: best.kind, id: best.id } : null
+}
+
 export interface ViewBox {
   x: number
   y: number

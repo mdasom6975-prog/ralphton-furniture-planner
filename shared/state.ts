@@ -126,6 +126,11 @@ export function setPlan(state: DesignState, plan: Plan, planKey: string): Design
   return { ...state, plan, planKey, items: [], selectedId: null, variants: [{ id: 'v1', name: '배치안 1', items: [] }], activeVariant: 'v1' }
 }
 
+// 도면 고치기: 도면을 바꾸되 배치는 유지한다(items를 주면 그것으로 바꾼다).
+export function editPlan(state: DesignState, plan: Plan, items?: LayoutItem[]): DesignState {
+  return { ...state, plan, items: items ?? state.items }
+}
+
 // 예시 배치 불러오기: 도면과 배치를 통째로 바꾼다(배치안도 하나로 초기화).
 export function loadLayout(state: DesignState, plan: Plan, planKey: string, items: LayoutItem[]): DesignState {
   const copy = items.map((i) => ({ ...i }))

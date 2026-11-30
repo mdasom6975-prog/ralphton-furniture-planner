@@ -3,9 +3,11 @@
 import { app, CATALOG, EXAMPLE_PLAN, lookup, onChange, rerender, updateDesign, updateUi, type ErrorView } from './store.ts'
 import { esc } from './view2d-model.ts'
 import { PRESETS } from '../shared/presets.ts'
-import { addCustom, addItem, addVariant, deleteItem, deleteVariant, loadLayout, rotateItem, selectItem, setPlan, switchVariant, totalPrice } from '../shared/state.ts'
+import { addCustom, addItem, addVariant, deleteItem, deleteVariant, editPlan, loadLayout, rotateItem, selectItem, setPlan, switchVariant, totalPrice } from '../shared/state.ts'
 import { RULE_NAMES, violationTextsByItem, warningTextsByItem } from '../shared/rules.ts'
 import { validateProduct, type ProductInfo } from '../shared/validate.ts'
+import { flipHinge, setOpeningPosition, setWallLength, wallAxisLabel, type EditResult } from '../shared/plan-edit.ts'
+import { wallLength } from '../shared/geometry.ts'
 import type { CatalogItem, FurnitureCategory, Layout } from '../shared/types.ts'
 import sample01 from '../samples/sample-01.json'
 import sample02 from '../samples/sample-02.json'
@@ -31,6 +33,7 @@ export function initPanel(root: HTMLElement) {
   <label class="field">전용면적(㎡, 선택) <input type="number" id="plan-area" min="0" step="0.1" placeholder="예: 59.9" /></label>
   <button id="plan-go" class="primary">평면도 변환</button>
   <div id="plan-status"></div>
+  <div id="plan-edit"></div>
 </section>
 <section class="box"><h2>③ 가구 목록</h2><div id="furniture"></div></section>
 <section class="box"><h2>④ 상품 사진으로 추가</h2>
@@ -96,6 +99,9 @@ ${ui.loginRequested && a.state !== 'logged-in' ? '<div class="muted">브라우�
 ${errorBox(ui.planError, 'plan-retry')}
 <div class="muted">현재 도면: <b>${esc(d.plan.name)}</b> · 방 ${d.plan.rooms.length}개</div>`,
     )
+
+    // ② 도면 고치기(선택 5)
+    set('plan-edit', planEditHtml())
 
     // ③ 가구 목록: 가족 구성 선택 + 내 가구 + 목록
     const preset = PRESETS.find((p) => p.id === ui.presetId)
@@ -167,6 +173,9 @@ ${errorBox(ui.planError, 'plan-retry')}
     if (act === 'product-retry' && lastProductReq) void readProductImage(lastProductReq)
     if (act === 'product-add') addDraft(root)
     if (act === 'product-cancel') updateUi({ productDraft: null })
+    if (act === 'edit-toggle') updateUi({ editMode: !app.ui.editMode, editTarget: null, editError: null })
+    if (act === 'edit-apply') applyEdit(root)
+    if (act === 'edit-flip' && app.ui.editTarget) applyResult(flipHinge(app.design.plan, app.ui.editTarget.id))
     if (act === 'variant-add') updateDesign((d) => addVariant(d))
     if (act === 'variant-del' && confirm('지금 배치안을 삭제할까요?')) updateDesign((d) => deleteVariant(d))
     const cat = t.closest<HTMLElement>('[data-catalog-id]')?.dataset.catalogId
@@ -200,6 +209,50 @@ ${errorBox(ui.planError, 'plan-retry')}
   })
 
   render()
+}
+
+function planEditHtml() {
+  const { ui, design: d } = app
+  if (!ui.editMode) return `<button data-action="edit-toggle" class="edit-toggle">도면 고치기</button>`
+  const t = ui.editTarget
+  let body = '<div class="muted">2D 도면에서 고칠 벽이나 문·창문을 클릭하세요.</div>'
+  if (t?.kind === 'wall') {
+    const w = d.plan.walls.find((x) => x.id === t.id)
+    if (w) {
+      body = `<div><b>${esc(wallAxisLabel(d.plan, w.id))}</b> <span class="muted">${esc(w.id)}</span></div>
+<label class="field">벽 길이(cm, 중심선 기준) <input id="edit-length" type="number" value="${Math.round(wallLength(w))}" /></label>
+<div class="muted">늘리거나 줄이면 벽 가운데보다 오른쪽·아래에 있는 벽·방·가구가 함께 밀립니다.</div>
+<button data-action="edit-apply" class="primary">적용</button>`
+    }
+  } else if (t?.kind === 'opening') {
+    const o = d.plan.openings.find((x) => x.id === t.id)
+    const w = o && d.plan.walls.find((x) => x.id === o.wall)
+    if (o && w) {
+      body = `<div><b>${o.type === 'door' ? '문' : '창문'}</b> <span class="muted">${esc(o.id)} · 폭 ${Math.round(o.width)}cm</span></div>
+<label class="field">위치(벽 시작점에서 중심까지 cm, ${Math.ceil(o.width / 2)}~${Math.floor(wallLength(w) - o.width / 2)}) <input id="edit-t" type="number" value="${Math.round(o.t)}" /></label>
+<div class="row"><button data-action="edit-apply" class="primary">적용</button>${o.type === 'door' ? '<button data-action="edit-flip">경첩 반대로</button>' : ''}</div>`
+    }
+  }
+  return `<div class="edit-box"><div class="row" style="margin:0 0 6px"><b style="flex:1">도면 고치기 중</b><button data-action="edit-toggle">끝내기</button></div>${body}${ui.editError ? `<div class="err">${esc(ui.editError)}</div>` : ''}</div>`
+}
+
+function applyResult(r: EditResult) {
+  if (!r.ok) return updateUi({ editError: r.error })
+  const items = r.items.length ? r.items : undefined
+  updateUi({ editError: null })
+  updateDesign((d) => editPlan(d, r.plan, items))
+}
+
+function applyEdit(root: HTMLElement) {
+  const t = app.ui.editTarget
+  if (!t) return
+  if (t.kind === 'wall') {
+    const v = Number(root.querySelector<HTMLInputElement>('#edit-length')?.value)
+    applyResult(setWallLength(app.design.plan, app.design.items, t.id, v))
+  } else {
+    const v = Number(root.querySelector<HTMLInputElement>('#edit-t')?.value)
+    applyResult(setOpeningPosition(app.design.plan, t.id, v))
+  }
 }
 
 function ruleLines(v?: string[], w?: string[]) {

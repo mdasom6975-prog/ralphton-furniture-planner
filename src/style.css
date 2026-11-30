@@ -51,6 +51,8 @@ button.danger { color: #c62828; }
 .placed.on { background: #e8efff; }
 .placed[data-violation="true"] .name { color: #c62828; }
 .variants { margin: 0 0 6px; }
+.edit-toggle { margin-top: 6px; }
+.edit-box { margin-top: 8px; padding: 8px; border: 1px solid #c9d8ff; background: #f3f7ff; border-radius: 8px; }
 #arrange-text { width: 100%; font: inherit; padding: 6px; border: 1px solid #ccc; border-radius: 6px; resize: vertical; margin-bottom: 6px; }
 .total { margin: 4px 0; padding: 4px 6px; background: #f6f4ef; border-radius: 6px; }
 .summary { font-weight: 600; padding: 4px 6px; border-radius: 6px; background: #eef6ee; color: #2e7d32; }
@@ -64,6 +66,11 @@ button.danger { color: #c62828; }
 .host svg { background: #faf8f4; cursor: grab; touch-action: none; }
 .hint2d, .hint3d { position: absolute; left: 8px; bottom: 6px; font-size: 11px; color: #666; background: rgba(255,255,255,.85); padding: 3px 6px; border-radius: 4px; pointer-events: none; }
 .furniture { cursor: move; }
+svg.editing #furn-layer { opacity: .3; pointer-events: none; }
+svg.editing [data-kind="wall"], svg.editing [data-kind="door"], svg.editing [data-kind="window"], svg.editing [data-kind="door-swing"] { cursor: pointer; }
+svg.editing [data-kind="door-swing"] { stroke-width: 6; }
+.edit-on, .edit-on line { stroke: #2f6fed !important; }
+[data-kind="wall"].edit-on { stroke: #2f6fed; }
 .f-label { fill: #fff; paint-order: stroke; stroke: rgba(0,0,0,.45); stroke-width: 2px; pointer-events: none; font-weight: 600; }
 .f-size { font-weight: 400; }
 .room-name { font-weight: 700; fill: #4a4030; }
