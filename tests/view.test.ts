@@ -1,7 +1,7 @@
 // 필수 2·3: 2D 요소 개수, 화면→도면 좌표, 3D 벽과 가구 상자
 import { describe, expect, it } from 'vitest'
 import { buildFurniture, buildWalls } from '../shared/scene3d.ts'
-import { footprintRect, planBounds, screenToPlan, wallLength } from '../shared/geometry.ts'
+import { canWalk, footprintRect, planBounds, screenToPlan, wallLength } from '../shared/geometry.ts'
 import { planElementCounts } from '../src/view2d-model.ts'
 import { catalog, examplePlan, lookupOf, mirroredPlan, sample, smallPlan } from './fixtures.ts'
 
@@ -32,6 +32,17 @@ describe('확대해도 드래그 위치가 정확하다(화면 → cm)', () => {
   })
   it('도면 범위는 벽 두께까지 포함', () => {
     expect(planBounds(examplePlan())).toEqual({ minX: -10, minY: -10, maxX: 1110, maxY: 810 })
+  })
+})
+
+describe('선택 6: 1인칭 걷기 가능한 자리', () => {
+  it('방 안과 문 틈은 걸을 수 있고, 벽·창문·집 밖은 안 된다', () => {
+    const p = examplePlan()
+    expect(canWalk(p, { x: 570, y: 400 })).toBe(true) // 거실
+    expect(canWalk(p, { x: 380, y: 330 })).toBe(true) // 작은방 1 문 틈(w-x380, t=330)
+    expect(canWalk(p, { x: 380, y: 200 })).toBe(false) // 문 없는 벽
+    expect(canWalk(p, { x: 530, y: 800 })).toBe(false) // 거실 창문
+    expect(canWalk(p, { x: 1200, y: 400 })).toBe(false) // 집 밖
   })
 })
 

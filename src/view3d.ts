@@ -3,14 +3,17 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { app, lookup, onChange, updateDesign } from './store.ts'
+import { buildModel, rotationToY } from './models3d.ts'
 import { buildFurniture, buildWalls } from '../shared/scene3d.ts'
-import { planBounds } from '../shared/geometry.ts'
+import { canWalk, largestRoomCenter, planBounds } from '../shared/geometry.ts'
 import { selectItem } from '../shared/state.ts'
 import type { Plan } from '../shared/types.ts'
 
 export function initView3d(host: HTMLElement) {
   host.innerHTML = `<canvas data-kind="view3d"></canvas>
-<div class="hint3d">왼쪽 드래그: 회전 · Shift/오른쪽 드래그: 이동 · 휠/핀치: 확대 · 1 앞 · 3 옆 · 7 위 · 0 처음 시점</div>`
+<button class="walk-btn" data-kind="walk-toggle">1인칭 걷기 (F)</button>
+<div class="hint3d">왼쪽 드래그: 회전 · Shift/오른쪽 드래그: 이동 · 휠/핀치: 확대 · 1 앞 · 3 옆 · 7 위 · 0 처음 시점</div>
+<div class="hint3d walk-hint">1인칭: W·A·S·D/방향키 이동 · 드래그로 둘러보기 · F/Esc 끝내기</div>`
   const canvas = host.querySelector('canvas')!
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true })
   renderer.setPixelRatio(window.devicePixelRatio)
@@ -87,24 +90,26 @@ export function initView3d(host: HTMLElement) {
     setView('0')
   }
 
-  // 가구 상자: 위반은 빨강, 경고는 노란 테두리선, 선택은 밝게
+  // 가구: 종류별 모델(선택 6). 위반은 빨강, 경고는 노란 테두리 상자, 선택은 밝게.
+  // 자리와 크기는 buildFurniture(2D 바닥 직사각형과 같은 계산)를 따른다.
   function buildFurnitureMeshes() {
     disposeGroup(furnGroup)
     const bad = new Set(app.check.violations.flatMap((v) => v.items))
     const warn = new Set(app.check.warnings.map((w) => w.item))
-    for (const f of buildFurniture(app.design.items, lookup())) {
-      const h = Math.max(f.h, 1)
-      const color = bad.has(f.id) ? '#e5252a' : f.color
-      const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.7 })
-      if (app.design.selectedId === f.id) mat.emissive = new THREE.Color('#3a5fd0').multiplyScalar(0.45)
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(f.w, h, f.d), mat)
-      mesh.position.set(f.cx, h / 2, f.cz)
-      mesh.userData.id = f.id
-      furnGroup.add(mesh)
+    const get = lookup()
+    for (const f of buildFurniture(app.design.items, get)) {
+      const it = app.design.items.find((i) => i.id === f.id)!
+      const c = get(it.catalogId)!
+      const color = new THREE.Color(bad.has(f.id) ? '#e5252a' : f.color)
+      const emissive = app.design.selectedId === f.id ? new THREE.Color('#3a5fd0').multiplyScalar(0.45) : null
+      const model = buildModel(c, color, emissive)
+      model.position.set(f.cx, 0, f.cz)
+      model.rotation.y = rotationToY(it.rotation)
+      model.userData.id = f.id
+      furnGroup.add(model)
       if (warn.has(f.id) && !bad.has(f.id)) {
-        const edges = new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry), new THREE.LineBasicMaterial({ color: '#f2b705' }))
-        edges.position.copy(mesh.position)
-        furnGroup.add(edges)
+        const b = new THREE.Box3(new THREE.Vector3(f.cx - f.w / 2, 0, f.cz - f.d / 2), new THREE.Vector3(f.cx + f.w / 2, Math.max(f.h, 1), f.cz + f.d / 2))
+        furnGroup.add(new THREE.Box3Helper(b, new THREE.Color('#f2b705')))
       }
     }
   }
@@ -145,21 +150,112 @@ export function initView3d(host: HTMLElement) {
     const ndc = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1)
     const ray = new THREE.Raycaster()
     ray.setFromCamera(ndc, camera)
-    const hit = ray.intersectObjects(furnGroup.children.filter((o) => o instanceof THREE.Mesh))[0]
-    updateDesign((d) => selectItem(d, hit ? (hit.object.userData.id as string) : null), { save: false })
+    const hit = ray.intersectObjects(furnGroup.children.filter((o) => o instanceof THREE.Group), true)[0]
+    // 맞은 도형에서 위로 올라가며 가구 id를 찾는다
+    let o: THREE.Object3D | null = hit?.object ?? null
+    while (o && !o.userData.id) o = o.parent
+    updateDesign((d) => selectItem(d, o ? (o.userData.id as string) : null), { save: false })
   })
 
-  // 숫자 키 시점: 마우스가 3D 화면 위에 있을 때만
+  // --- 선택 6: 1인칭 걷기. 눈높이 160cm, WASD·방향키 이동, 드래그로 둘러보기, 벽은 통과 못 함 ---
+  const EYE = 160
+  const SPEED = 180 // cm/초
+  let walk: { x: number; z: number; yaw: number; pitch: number } | null = null
+  const keys = new Set<string>()
+  const walkBtn = host.querySelector<HTMLButtonElement>('.walk-btn')!
+  function lookWalk() {
+    if (!walk) return
+    const dir = new THREE.Vector3(-Math.sin(walk.yaw) * Math.cos(walk.pitch), Math.sin(walk.pitch), -Math.cos(walk.yaw) * Math.cos(walk.pitch))
+    camera.position.set(walk.x, EYE, walk.z)
+    camera.lookAt(camera.position.clone().add(dir))
+    draw()
+  }
+  function enterWalk() {
+    const p = largestRoomCenter(app.design.plan)
+    walk = { x: p.x, z: p.y, yaw: 0, pitch: 0 }
+    controls.enabled = false
+    // 걷는 중에는 사람 눈처럼 넓게 본다
+    camera.fov = 75
+    camera.updateProjectionMatrix()
+    walkBtn.textContent = '1인칭 끝내기 (F)'
+    host.classList.add('walking')
+    lookWalk()
+    last = performance.now()
+    requestAnimationFrame(step)
+  }
+  function exitWalk() {
+    walk = null
+    keys.clear()
+    controls.enabled = true
+    camera.fov = 45
+    camera.updateProjectionMatrix()
+    walkBtn.textContent = '1인칭 걷기 (F)'
+    host.classList.remove('walking')
+    setView('0')
+  }
+  let last = 0
+  function step(now: number) {
+    if (!walk) return
+    const dt = Math.min(0.05, (now - last) / 1000)
+    last = now
+    let f = 0
+    let s = 0
+    if (keys.has('w') || keys.has('arrowup')) f += 1
+    if (keys.has('s') || keys.has('arrowdown')) f -= 1
+    if (keys.has('d') || keys.has('arrowright')) s += 1
+    if (keys.has('a') || keys.has('arrowleft')) s -= 1
+    if (f || s) {
+      const fx = -Math.sin(walk.yaw)
+      const fz = -Math.cos(walk.yaw)
+      const dx = (fx * f + -fz * s) * SPEED * dt
+      const dz = (fz * f + fx * s) * SPEED * dt
+      const plan = app.design.plan
+      // 갈 수 있는 쪽으로만 움직인다(벽에 막히면 미끄러지듯 한 축만)
+      if (canWalk(plan, { x: walk.x + dx, y: walk.z + dz })) {
+        walk.x += dx
+        walk.z += dz
+      } else if (canWalk(plan, { x: walk.x + dx, y: walk.z })) walk.x += dx
+      else if (canWalk(plan, { x: walk.x, y: walk.z + dz })) walk.z += dz
+      lookWalk()
+    }
+    requestAnimationFrame(step)
+  }
+  let lookFrom: { x: number; y: number } | null = null
+  canvas.addEventListener('pointerdown', (e) => {
+    if (walk) lookFrom = { x: e.clientX, y: e.clientY }
+  })
+  canvas.addEventListener('pointermove', (e) => {
+    if (!walk || !lookFrom || !e.buttons) return
+    walk.yaw -= (e.clientX - lookFrom.x) * 0.005
+    walk.pitch = Math.max(-1.2, Math.min(1.2, walk.pitch - (e.clientY - lookFrom.y) * 0.005))
+    lookFrom = { x: e.clientX, y: e.clientY }
+    lookWalk()
+  })
+  window.addEventListener('pointerup', () => (lookFrom = null))
+  walkBtn.addEventListener('click', () => (walk ? exitWalk() : enterWalk()))
+
+  // 숫자 키 시점·F 키: 마우스가 3D 화면 위에 있을 때만. 걷는 중에는 이동 키를 받는다.
   let hover = false
   host.addEventListener('pointerenter', () => (hover = true))
   host.addEventListener('pointerleave', () => (hover = false))
   window.addEventListener('keydown', (e) => {
-    if (!hover || isTyping(e)) return
+    if (isTyping(e)) return
+    const k = e.key.toLowerCase()
+    if (walk && ['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) {
+      e.preventDefault()
+      keys.add(k)
+      return
+    }
+    if (walk && (k === 'escape' || k === 'f')) return exitWalk()
+    if (!hover) return
+    if (k === 'f') return enterWalk()
     if (e.key === '0' || e.key === '1' || e.key === '3' || e.key === '7') {
       e.preventDefault()
       setView(e.key)
     }
   })
+  window.addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()))
+  window.addEventListener('blur', () => keys.clear())
 
   resize()
   render()
@@ -168,8 +264,7 @@ export function initView3d(host: HTMLElement) {
 function disposeGroup(g: THREE.Group) {
   for (const c of [...g.children]) {
     g.remove(c)
-    const m = c as THREE.Mesh
-    m.geometry?.dispose()
+    c.traverse((o) => (o as THREE.Mesh).geometry?.dispose())
   }
 }
 

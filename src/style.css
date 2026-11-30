@@ -66,6 +66,10 @@ button.danger { color: #c62828; }
 .host svg { background: #faf8f4; cursor: grab; touch-action: none; }
 .hint2d, .hint3d { position: absolute; left: 8px; bottom: 6px; font-size: 11px; color: #666; background: rgba(255,255,255,.85); padding: 3px 6px; border-radius: 4px; pointer-events: none; }
 .furniture { cursor: move; }
+.walk-btn { position: absolute; top: 8px; right: 8px; z-index: 3; background: rgba(255,255,255,.92); }
+.walk-hint { display: none; }
+.walking .walk-hint { display: block; background: #2f4fa0; color: #fff; }
+.walking .walk-hint ~ .hint3d, .walking .hint3d:not(.walk-hint) { display: none; }
 svg.editing #furn-layer { opacity: .3; pointer-events: none; }
 svg.editing [data-kind="wall"], svg.editing [data-kind="door"], svg.editing [data-kind="window"], svg.editing [data-kind="door-swing"] { cursor: pointer; }
 svg.editing [data-kind="door-swing"] { stroke-width: 6; }

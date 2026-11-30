@@ -316,6 +316,24 @@ export function nearestEditTarget(plan: Plan, p: Point, tol: number): { kind: 'w
   return best ? { kind: best.kind, id: best.id } : null
 }
 
+// 1인칭 걷기: 방 안이거나 문이 난 벽 틈이면 걸을 수 있다(벽·창문은 못 지나감)
+export function canWalk(plan: Plan, p: Point): boolean {
+  if (plan.rooms.some((r) => pointInPolygon(p, r.polygon))) return true
+  for (const o of plan.openings) {
+    if (o.type !== 'door') continue
+    const w = plan.walls.find((x) => x.id === o.wall)
+    if (!w) continue
+    const d = wallDir(w)
+    // 벽 좌표계로 바꿔 문 폭 × 벽 두께(+여유) 안인지 본다
+    const rx = p.x - w.a.x
+    const ry = p.y - w.a.y
+    const along = rx * d.x + ry * d.y
+    const across = -rx * d.y + ry * d.x
+    if (Math.abs(along - o.t) <= o.width / 2 && Math.abs(across) <= w.thickness / 2 + 2) return true
+  }
+  return false
+}
+
 export interface ViewBox {
   x: number
   y: number
